@@ -16,7 +16,7 @@ AI coding agents often leave behind `catch {}` band-aids, duplicate helpers, har
 ## Installation (All Agents)
 
 ```bash
-npx skills add <your-github-username>/AI-Patch-Cleaner -g -a '*' -y
+npx skills add adijjjj-ind/AI-Patch-Cleaner -g -a '*' -y
 ```
 
 *(Local install from disk: `npx skills add /path/to/AI-Patch-Cleaner -g -a '*' -y`)*
