@@ -1,10 +1,10 @@
 ---
 name: ai-patch-cleaner
 description: >
-  Self-contained skill to prevent AI band-aid patches during live coding, fix bugs at
-  their upstream root cause, and safely prune unused test files and dead code.
-  Includes a built-in zero-dependency graph/patch scanner, condition gate, undo safety,
-  and before/after scorecards (optionally uses graphify/gsd-debug/REA if installed).
+  Self-contained debugging and AI slop cleanup skill to prevent band-aid patches during
+  live coding, fix bugs at their upstream root cause, and safely prune unused test files
+  and dead code. Includes a built-in zero-dependency graph/patch scanner, condition gate,
+  undo safety, and before/after scorecards (optionally uses graphify/gsd-debug/REA).
 license: Apache-2.0
 metadata:
   author: Aditya

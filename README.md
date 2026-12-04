@@ -8,7 +8,7 @@ Works with **Antigravity**, **Claude Code**, **Codex**, **Cursor**, and any `SKI
 
 ## Why Use It?
 
-AI coding agents often leave behind `catch {}` band-aids, duplicate helpers, hardcoded URLs, and stray `test_*.py` / `debug_*` files. **AI-Patch-Cleaner** fixes this in two ways:
+AI coding agents often leave behind **AI slop** — `catch {}` band-aids, duplicate helpers, hardcoded URLs, and stray `test_*.py` / `debug_*` files. **AI-Patch-Cleaner** upgrades your debugging and cleanup workflow in two ways:
 
 1. **Live Coding Guard (Prevent Patches):** Blocks band-aid fixes while coding and traces upstream to fix the true root cause.
 2. **Fast Repo Audit & Safe Cleanup:** Built-in zero-dependency Python scanner ([scripts/repo_graph.py](scripts/repo_graph.py)) scans hundreds of files in seconds, lists issues as numbered choices (`[1]`, `[2]`, `[3]`), backs up deleted files for 1-click Undo, and verifies with real tests.
