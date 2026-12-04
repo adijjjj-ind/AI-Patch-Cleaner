@@ -8,6 +8,7 @@ import ast
 import json
 import os
 import re
+import subprocess
 import sys
 from collections import defaultdict
 
@@ -51,8 +52,28 @@ def extract_python_imports(source: str) -> list[str]:
     return refs
 
 
-def scan_repo(root_dir: str) -> dict:
+def get_changed_files(root_dir: str) -> set[str]:
+    """Return relative paths of modified/untracked files from git status."""
+    changed: set[str] = set()
+    try:
+        res = subprocess.run(
+            ["git", "-C", root_dir, "status", "--porcelain"],
+            capture_output=True, text=True, timeout=10
+        )
+        for line in res.stdout.splitlines():
+            if len(line) > 3:
+                path = line[3:].strip().strip('"').replace("\\", "/")
+                if " -> " in path:
+                    path = path.split(" -> ", 1)[1]
+                changed.add(path)
+    except Exception:
+        pass
+    return changed
+
+
+def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
     root_dir = os.path.abspath(root_dir)
+    changed_filter = get_changed_files(root_dir) if diff_only else None
     all_files: list[str] = []
     code_files: list[str] = []
     stray_files: list[str] = []
@@ -63,6 +84,8 @@ def scan_repo(root_dir: str) -> dict:
         for fname in files:
             full = os.path.join(cur, fname)
             rel = os.path.relpath(full, root_dir).replace("\\", "/")
+            if changed_filter is not None and rel not in changed_filter:
+                continue
             all_files.append(rel)
             if STRAY_FILE_RE.search(fname):
                 stray_files.append(rel)
@@ -131,6 +154,9 @@ def scan_repo(root_dir: str) -> dict:
 
 
 if __name__ == "__main__":
-    target = sys.argv[1] if len(sys.argv) > 1 else "."
-    report = scan_repo(target)
+    args = sys.argv[1:]
+    diff_only = "--diff" in args
+    paths = [a for a in args if a != "--diff"]
+    target = paths[0] if paths else "."
+    report = scan_repo(target, diff_only=diff_only)
     print(json.dumps(report, indent=2))

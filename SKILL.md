@@ -20,9 +20,11 @@ license: MIT
 First check **why** and **in what condition** the user invoked `/ai-patch-cleaner`:
 - **If the prompt is bare or ambiguous** (e.g., `/ai-patch-cleaner` alone, or *"check/fix karo"* without a clear target or goal), **STOP and ask 1 quick multiple-choice question** before scanning or editing:
   1. **Audit & Cleanup:** Find AI patches + unused/test files in the repo *(read-only preview first)*
-  2. **Fix a Bug (Root Cause):** Trace and fix a specific broken feature/error at its upstream source
-  3. **Live Coding Guard:** Prevent patches and stray temp files while writing new code
-  4. **Diagnose Only (`--diagnose`):** Root-cause report only — do not edit or delete anything
+  2. **Audit Diff Only (`--audit-diff`):** Fast 2-second check on `git status` / recent changes only (`repo_graph.py --diff`) before committing
+  3. **Fix a Bug (Root Cause):** Trace and fix a specific broken feature/error at its upstream source
+  4. **Live Coding Guard:** Prevent patches and stray temp files while writing new code
+  5. **Diagnose Only (`--diagnose`):** Root-cause report only — do not edit or delete anything
+- **Large Monorepo Guard:** If `total_files > 5,000` and no folder/feature was specified, ask which directory/package to target first before full scanning.
 - **If the condition is already clear**, proceed immediately in the matching mode:
 - **Mode A — Live Coding Guard** (user is fixing a bug, adding a feature, or writing code):
   1. **Block Band-Aid Patches:** Never write empty/swallowed `catch {}`, `setTimeout` timing hacks, silent `|| []` fallbacks hiding `null`/schema bugs, or duplicated helpers.
