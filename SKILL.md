@@ -36,7 +36,7 @@ Check installed skills/tools and automatically invoke the ones that fit the prob
 | Signal / Need | Auto-Invoke Skill / Tool |
 |---|---|
 | `graphify-out/graph.json` exists | **`graphify`** (`query` / `path` / `explain`, then `graphify update .` after edits) |
-| Root cause unclear or recurring bug | **`systematic-debugging`** (structured root-cause isolation before any edit) |
+| Complex / multi-session / recurring bug | **`gsd-debug`** (persistent `.planning/debug/` state, `--diagnose` mode) or **`systematic-debugging`** |
 | Writing/refactoring the fix | **`karpathy-guidelines`** (surgical minimal diff, no speculative bloat) |
 | Bug only in built bundle, ASAR, or binary | **`reverse-engineer-anything`** (static bundle/binary inspection) |
 | Multi-axis diff / PR check | **`code-review-and-quality`** |
