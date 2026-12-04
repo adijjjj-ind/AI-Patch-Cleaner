@@ -16,9 +16,9 @@ Works with **Antigravity**, **Claude Code**, **Codex**, **Cursor**, and any `SKI
 Install globally across Antigravity, Claude Code, Codex, Cursor, and other agents:
 
 ```bash
-npx skills add E:\ai-patch-cleaner -g -a '*' -y
+npx skills add E:\AI-Patch-Cleaner -g -a '*' -y
 ```
-*(Or from GitHub once pushed: `npx skills add <your-username>/ai-patch-cleaner -g -a '*' -y`)*
+*(Or from GitHub once pushed: `npx skills add <your-username>/AI-Patch-Cleaner -g -a '*' -y`)*
 
 ## Usage
 
