@@ -29,14 +29,16 @@ Automatically pick the mode from the user's request (no flags needed):
 
 ---
 
-## 2. Auto-Skill Router (Find & Fix Bugs Fast)
+## 2. Complexity Fast-Path & Optional Skill Router
 
-Check installed skills/tools and automatically invoke the ones that fit the problem:
+`ai-patch-cleaner` is **100% self-contained** (works standalone with zero external plugins). Adapt depth to the bug size:
+- **Fast-Path (1–2 files, clear bug):** Skip heavy session files/subagents — read the suspect file(s) in full, fix the upstream root cause, and verify immediately.
+- **Deep-Path (complex, multi-file, or recurring bug):** Run the built-in Scientific Debugging Loop in [references/root-cause-protocol.md](references/root-cause-protocol.md) (and optionally invoke installed helper skills below if present):
 
-| Signal / Need | Auto-Invoke Skill / Tool |
+| Signal / Need | Optional Helper (If Installed) |
 |---|---|
 | `graphify-out/graph.json` exists | **`graphify`** (`query` / `path` / `explain`, then `graphify update .` after edits) |
-| Complex / multi-session / recurring bug | **`gsd-debug`** (persistent `.planning/debug/` state, `--diagnose` mode) or **`systematic-debugging`** |
+| Multi-session persistent debug needed | **`gsd-debug`** (`--diagnose` / `.planning/debug/`) or **`systematic-debugging`** |
 | Writing/refactoring the fix | **`karpathy-guidelines`** (surgical minimal diff, no speculative bloat) |
 | Bug only in built bundle, ASAR, or binary | **`reverse-engineer-anything`** (static bundle/binary inspection) |
 | Multi-axis diff / PR check | **`code-review-and-quality`** |

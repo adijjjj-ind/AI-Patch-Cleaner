@@ -18,14 +18,17 @@ When you encounter a patch in the codebase:
    - Remove the downstream band-aid patch completely.
    - If the bug involves a compiled/bundled runtime where source doesn't match behavior, inspect the shipped bundle/binary statically via `/reverse-engineer-anything` before editing.
 
-## 2. Scientific Debugging Loop (Learned from `gsd-debug`)
+## 2. Self-Contained Scientific Debugging Loop
 For tricky or recurring bugs, never guess-and-patch in a loop:
-1. **State Hypothesis Before Editing:** Name the suspected upstream cause, what evidence confirms it, and what would disprove it.
-2. **Track Eliminated Theories:** Record failed hypotheses with the evidence that disproved them — never retry the same fix twice.
-3. **Classify the Bug:**
-   - **Deterministic (`bohrbug`):** Reproduces every time → trace upstream caller and fix the contract.
-   - **Timing / Async (`concurrency` / `heisenbug`):** Intermittent race → fix await/lock/state ordering, never add `setTimeout` hacks.
-4. **Diagnose-Only Option:** If the user asks to diagnose first (or `--diagnose`), deliver a Root Cause Report with evidence before touching any code.
+1. **Repro-First & Real Regression Guard:**
+   - Read stack traces **bottom-up** to locate the upstream **producer** of bad data, not just the crash site.
+   - If the project has a test suite (`tests/`, `*.test.*`), add **1 minimal failing regression test** first (Red -> Green) and keep it as a permanent guard. If there is no test suite, run the repro in `scratch/` and delete it after verifying.
+2. **State Hypothesis Before Editing:** Name the suspected upstream cause, what evidence confirms it, and what would disprove it.
+3. **Track Eliminated Theories:** Record failed hypotheses with the evidence that disproved them — never retry the same fix twice.
+4. **Classify the Bug:**
+   - **Deterministic (`bohrbug`):** Reproduces every time -> trace upstream caller and fix the contract.
+   - **Timing / Async (`concurrency` / `heisenbug`):** Intermittent race -> fix await/lock/state ordering, never add `setTimeout` hacks.
+5. **Diagnose-Only Option:** If the user asks to diagnose first (or `--diagnose`), deliver a Root Cause Report with evidence before touching any code.
 
 ## 3. Anti-Patch Self-Check (Before Finishing Any Edit)
 Verify your `git diff` passes all 5 checks:
