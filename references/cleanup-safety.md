@@ -20,8 +20,11 @@ Never delete files based on a single grep hit. Dynamic imports, config scripts, 
 - Environment & secrets templates (`.env*`), database migrations, `LICENSE`, `README.md`, `SKILL.md`
 - Static assets (`public/`, `assets/`) unless verified unused across HTML/CSS/build configs.
 
-## 2. Deletion Execution Gate (Gravitas)
-1. Present a concise table to the user: `| Path | Confidence | Evidence (knip/rg/graphify) | Impact |`.
-2. Wait for explicit user confirmation (`Yes` / approved subset).
-3. Delete only the approved files (prefer `git rm` for tracked files, or move to recycle/quarantine if non-git).
-4. Run full verification (`tsc --noEmit`, `npm run build`, `pytest`) and report `VERDICT: PASS` or `VERDICT: FAIL`.
+## 2. Numbered Preview & Undo-Safe Execution Gate
+1. Present a **numbered table** so the user can reply with `all`, `1, 3`, or `none`:
+   `| # | Path | Confidence | Evidence | Impact |`
+2. Wait for explicit user confirmation.
+3. **Create Undo Safety Net before deleting:**
+   - **Git repo:** Record `git rev-parse --short HEAD` (and warn if uncommitted edits exist); use `git rm` or `Remove-Item` and print the exact 1-line restore command (`git checkout <sha> -- <paths>`).
+   - **Non-git folder:** Move approved files to `_ai_cleaner_trash/<YYYYMMDD-HHMMSS>/` (preserving relative paths) instead of permanent deletion, and print the 1-line restore command (`Move-Item` back).
+4. Run full verification (`tsc --noEmit`, `npm run build`, `pytest`) and report the **Before → After Scorecard** + `VERDICT: PASS` or `VERDICT: FAIL`.

@@ -3,36 +3,35 @@ name: ai-patch-cleaner
 description: >
   Prevent AI band-aid patches during live coding, fix bugs at their upstream root cause,
   and safely find and delete unused test files, dead code, and stray scripts.
-  Automatically chains installed helper skills (graphify, systematic-debugging,
-  karpathy-guidelines, gravitas, code-review-and-quality, reverse-engineer-anything)
-  to locate and verify fixes fast.
+  Automatically detects mode, chains installed helper skills (graphify, systematic-debugging,
+  karpathy-guidelines, gravitas, code-review-and-quality, reverse-engineer-anything),
+  and provides numbered choices, undo safety, and before/after scorecards.
 license: MIT
 ---
 
 # AI Patch Cleaner (`ai-patch-cleaner`)
 
-**Core Principle:** Never paper over a bug with a downstream patch or leave stray test files behind. Trace upstream, fix the root cause once, and verify with proof.
+**Core Principle:** Never paper over a bug with a downstream patch or leave stray test files behind. Trace upstream, fix the root cause once, keep a 1-click undo safety net, and verify with proof.
 
 ---
 
-## 1. Two Operating Modes
+## 1. Zero-Config Auto-Mode
 
-### Mode A — Live Coding Guard (Prevent Patches While Building/Fixing)
-Use alongside normal coding tasks to stop band-aid fixes before they happen:
-1. **Block Band-Aid Patches:** Never write empty/swallowed `catch {}`, `setTimeout` timing hacks, silent `|| []` fallbacks that hide `null`/schema bugs, or copy-pasted duplicate helpers.
-2. **Trace Upstream First:** When a symptom appears, find what upstream producer/caller generated the invalid state and fix it at the single source of truth.
-3. **No Repo Junk:** Never leave `test_*.py`, `debug_*.*`, `*_v2.*`, or `*.bak` files inside the project. Run one-off probes in `scratch/` or delete them before finishing.
-
-### Mode B — Repo Audit & Dead-File Pruning
-Use on existing repos to clean accumulated AI patches, unused test files, and dead code:
-1. **Patch-as-Beacon:** Existing patches (`HACK`, `workaround`, empty `catch`, `*_fix.*`) point directly to broken flows — jump straight to those files and their callers.
-2. **Safe Deletion Gate:** Classify candidates into `HIGH / MEDIUM / PROTECTED`, present exact evidence, wait for explicit user approval, then delete and verify.
+Automatically pick the mode from the user's request (no flags needed):
+- **Mode A — Live Coding Guard** (user is fixing a bug, adding a feature, or writing code):
+  1. **Block Band-Aid Patches:** Never write empty/swallowed `catch {}`, `setTimeout` timing hacks, silent `|| []` fallbacks hiding `null`/schema bugs, or duplicated helpers.
+  2. **Trace Upstream First:** Find the upstream producer/caller that caused the invalid state and fix it at the single source of truth.
+  3. **No Repo Junk:** Never leave `test_*.py`, `debug_*.*`, `*_v2.*`, or `*.bak` files inside the project. Use `scratch/` or delete temporary probes before finishing.
+- **Mode B — Repo Audit & Safe Cleanup** (user says *check, scan, clean, find patches, delete unused*):
+  1. **Patch-as-Beacon:** Treat existing patches (`HACK`, `workaround`, empty `catch`, `*_fix.*`) as pointers directly to broken flows.
+  2. **Numbered Choice Preview:** Present findings as a numbered list (`[1]`, `[2]`, `[3]` with `HIGH / MEDIUM / PROTECTED` confidence) so the user can reply `all`, `1, 3`, or `none`.
+  3. **Graceful Fallback:** If `knip` or `vulture` is not installed, automatically use built-in `git` / `rg` / Python / PowerShell AST & pattern scanners without failing.
 
 ---
 
 ## 2. Auto-Skill Router (Find & Fix Bugs Fast)
 
-At the start of a non-trivial bug or cleanup task, check which helper skills/tools are installed in the user's environment (e.g., `~/.agents/skills/` or `~/.claude/skills/`) and **automatically invoke the ones that fit the problem**:
+Check installed skills/tools and automatically invoke the ones that fit the problem:
 
 | Signal / Need | Auto-Invoke Skill / Tool |
 |---|---|
@@ -45,19 +44,24 @@ At the start of a non-trivial bug or cleanup task, check which helper skills/too
 
 ---
 
-## 3. Token & Reading Policy (Accuracy First, No Unrelated Waste)
+## 3. Token & Reading Policy (Accuracy First)
 
-- **Narrow First:** Run zero-read triage (`graphify`, `npx knip`, `vulture`, `rg`) to skip unrelated files. See [references/token-budget.md](references/token-budget.md).
-- **Read Suspects in FULL:** Once a file is flagged as a suspect or contains a patch, **read it completely** (chunked if large) plus its upstream caller(s). **Spend the tokens needed** so mid-file or end-of-file bugs are never missed.
+- **Narrow First:** Run zero-read triage (`graphify`, `npx knip`, `vulture`, or built-in scanner) to skip unrelated files. See [references/token-budget.md](references/token-budget.md).
+- **Read Suspects in FULL:** Once a file is flagged or contains a patch, **read it completely** plus its upstream caller(s). **Spend whatever tokens are needed** so mid-file or end-of-file bugs are never missed.
 
 ---
 
-## 4. Verification Gate
+## 4. Undo Safety Net & Plain-Language Reporting
 
-1. Check `git diff` against [references/root-cause-protocol.md](references/root-cause-protocol.md) (zero new patches or stray files).
-2. For deletions, follow [references/cleanup-safety.md](references/cleanup-safety.md).
-3. Run project checks (`tsc --noEmit`, `npm test`, `pytest`, `npm run build`) and `graphify update .` if applicable.
-4. End every non-trivial run with `VERDICT: PASS` or `VERDICT: FAIL -- <reason>`.
+1. **Undo Checkpoint Before Destructive Edits/Deletes:**
+   - In a git repo with clean/staged state: note the current commit hash (`git rev-parse --short HEAD`) and provide a 1-line restore command (`git checkout -- ...` or `git reset --hard <sha>`).
+   - In a non-git folder: move deleted files to `_ai_cleaner_trash/<timestamp>/` instead of permanent deletion (unless the user explicitly asks for permanent delete), and provide the 1-line restore command.
+2. **Plain-Language Summary (No Jargon):**
+   - Explain clearly: **What was actually broken** → **What patch was removed** → **What root fix was applied**.
+3. **Before → After Scorecard:**
+   - End every cleanup/fix run with:
+     `AI Patches: <before> -> <after> | Dead/Temp Files: <before> -> <after> | Checks: PASS/FAIL`
+   - End with `VERDICT: PASS` or `VERDICT: FAIL -- <reason>`.
 
 ---
 
@@ -67,4 +71,4 @@ At the start of a non-trivial bug or cleanup task, check which helper skills/too
 |---|---|
 | [references/token-budget.md](references/token-budget.md) | Large repo triage or subagent offload |
 | [references/root-cause-protocol.md](references/root-cause-protocol.md) | Tracing & replacing existing AI patches |
-| [references/cleanup-safety.md](references/cleanup-safety.md) | Auditing & deleting unused/test files |
+| [references/cleanup-safety.md](references/cleanup-safety.md) | Auditing, numbered preview, & undo-safe deletion |
