@@ -6,10 +6,13 @@ Use existing AI patches as beacons to locate and permanently fix upstream bugs.
 When you encounter a patch in the codebase:
 1. **Classify the Patch:**
    - **Swallowed Error:** `try { ... } catch (e) {}` or `except Exception: pass`
-   - **Silent Fallback:** `data?.items || []` masking a broken API/schema contract
-   - **Timing Hack:** `setTimeout(..., 300)` or arbitrary `sleep()` masking an async race
-   - **Duplicate Helper:** Same logic copied into 2+ files with slight tweaks
+   - **Silent Fallback:** `data?.items || []` or `"if it fails, use original value"` masking a broken contract
+   - **Hardcoded Value:** Hardcoded IPs, URLs, IDs, or unexplained magic numbers instead of config/constants
+   - **Stale Stored Data:** Saving derived or expiring state (e.g., signed/temporary URLs, cached totals) that should be computed on demand
+   - **Timing / Retry Hack:** `setTimeout(..., 300)`, arbitrary `sleep()`, or blind retries masking an async race
+   - **Duplicate Helper / Comment Marker:** Same logic copied into 2+ files, or `TODO` / `HACK` / `workaround`
    - **Shadow File:** `foo_fixed.ts`, `foo_v2.py`, `test_foo_manual.js`
+   *(Cite `file:line` + snippet for every finding; if uncertain, explicitly mark `"unsure"` — never guess.)*
 2. **Trace Upstream:**
    - Find who produces the bad input, null state, or race condition (`graphify path` or `rg -n` for callers).
    - Read the upstream producer **in full**.
