@@ -30,7 +30,7 @@ PATCH_PATTERNS = [
     ("hack_comment", re.compile(r"\b(TODO|FIXME|HACK|workaround|band-?aid)\b", re.IGNORECASE)),
     ("type_suppress", re.compile(r"@ts-ignore|@ts-nocheck|#\s*type:\s*ignore|:\s*any\b")),
     ("timing_hack", re.compile(r"setTimeout\s*\(|time\.sleep\s*\(")),
-    ("hardcoded_url_ip", re.compile(r"https?://(?!localhost\b|127\.0\.0\.1\b)[^\s'\"`>]+|\b(?:\d{1,3}\.){3}\d{1,3}\b")),
+    ("hardcoded_url_ip", re.compile(r"http://(?!localhost\b|127\.0\.0\.1\b)[^\s'\"`>]+|\b(?:\d{1,3}\.){3}\d{1,3}\b")),
 ]
 STRAY_FILE_RE = re.compile(
     r"(^test[_-]|[_-]test\.|^debug|[_-]tmp|\.bak$|\.tmp$|_old\.|_v2\.|New Text Document)",
@@ -137,10 +137,20 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
                     inbound[target] += 1
 
     isolated = []
-    for rel in code_files:
-        stem = os.path.splitext(os.path.basename(rel))[0].lower()
-        if inbound[rel] == 0 and stem not in PROTECTED_NAMES and not stem.endswith(".config"):
-            isolated.append(rel)
+    cli_entry_files: set[str] = set()
+    if not diff_only:
+        for rel in code_files:
+            full = os.path.join(root_dir, rel)
+            try:
+                with open(full, "r", encoding="utf-8", errors="ignore") as fp:
+                    if '__name__ == "__main__"' in fp.read() or "__name__ == '__main__'" in fp.read():
+                        cli_entry_files.add(rel)
+            except OSError:
+                pass
+        for rel in code_files:
+            stem = os.path.splitext(os.path.basename(rel))[0].lower()
+            if inbound[rel] == 0 and rel not in cli_entry_files and stem not in PROTECTED_NAMES and not stem.endswith(".config"):
+                isolated.append(rel)
 
     return {
         "root": root_dir,

@@ -1,11 +1,10 @@
 ---
 name: ai-patch-cleaner
 description: >
-  Prevent AI band-aid patches during live coding, fix bugs at their upstream root cause,
-  and safely find and delete unused test files, dead code, and stray scripts.
-  Automatically detects mode, chains installed helper skills (graphify, systematic-debugging,
-  karpathy-guidelines, gravitas, code-review-and-quality, reverse-engineer-anything),
-  and provides numbered choices, undo safety, and before/after scorecards.
+  Self-contained skill to prevent AI band-aid patches during live coding, fix bugs at
+  their upstream root cause, and safely prune unused test files and dead code.
+  Includes a built-in zero-dependency graph/patch scanner, condition gate, undo safety,
+  and before/after scorecards (optionally uses graphify/gsd-debug/REA if installed).
 license: MIT
 ---
 
