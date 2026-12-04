@@ -1,36 +1,42 @@
-# AI Patch Cleaner (`ai-patch-cleaner`)
+# AI-Patch-Cleaner — Stop AI Band-Aid Patches, Fix Root Causes & Prune Dead Files
 
-An open-source AI agent skill that **prevents AI band-aid patches during coding**, **traces and fixes root causes upstream**, **auto-routes installed debugging/graph skills**, and **safely prunes unused test files and dead code**.
+**Created by Aditya** · Licensed under **Apache-2.0** (attribution preserved via `NOTICE`).
 
 Works with **Antigravity**, **Claude Code**, **Codex**, **Cursor**, and any `SKILL.md`-compatible coding agent.
 
-## What It Does
+---
 
-1. **Live Coding Guard (Mode A):** Stops agents from writing swallowed `catch {}` blocks, `setTimeout` workarounds, silent fallbacks, duplicate helpers, or stray `test_*` / `debug_*` files — forcing a clean upstream root fix instead.
-2. **Repo Audit & Cleanup (Mode B):** Uses deterministic scanners (`knip`, `vulture`, `graphify`, `rg`) to find existing AI patches and dead/unused files, then safely deletes them after confirmation.
-3. **Auto-Skill Router:** Automatically detects and uses installed helper skills (`graphify`, `systematic-debugging`, `karpathy-guidelines`, `gravitas`, `code-review-and-quality`, `reverse-engineer-anything`) when needed to locate and verify bugs fast.
-4. **Accuracy-First Token Policy:** Skips unrelated files via Tier 0 triage, then reads suspect/patch files **in full** so mid-file or end-of-file bugs are never missed.
+## Why Use It?
 
-## Installation
+AI coding agents often leave behind `catch {}` band-aids, duplicate helpers, hardcoded URLs, and stray `test_*.py` / `debug_*` files. **AI-Patch-Cleaner** fixes this in two ways:
 
-Install globally across Antigravity, Claude Code, Codex, Cursor, and other agents:
+1. **Live Coding Guard (Prevent Patches):** Blocks band-aid fixes while coding and traces upstream to fix the true root cause.
+2. **Fast Repo Audit & Safe Cleanup:** Built-in zero-dependency Python scanner ([scripts/repo_graph.py](scripts/repo_graph.py)) scans hundreds of files in seconds, lists issues as numbered choices (`[1]`, `[2]`, `[3]`), backs up deleted files for 1-click Undo, and verifies with real tests.
+
+## Installation (All Agents)
 
 ```bash
-npx skills add E:\AI-Patch-Cleaner -g -a '*' -y
+npx skills add <your-github-username>/AI-Patch-Cleaner -g -a '*' -y
 ```
-*(Or from GitHub once pushed: `npx skills add <your-username>/AI-Patch-Cleaner -g -a '*' -y`)*
+
+*(Local install from disk: `npx skills add /path/to/AI-Patch-Cleaner -g -a '*' -y`)*
 
 ## Usage
 
-- **During coding / bug fixing:**
-  ```text
-  /ai-patch-cleaner fix this bug at the root cause — no band-aid patches or stray test files
-  ```
-- **For repo cleanup:**
-  ```text
-  /ai-patch-cleaner check this repo for AI patches, unused test files, and dead code
-  ```
+```text
+/ai-patch-cleaner check this project
+/ai-patch-cleaner --audit-diff
+/ai-patch-cleaner --diagnose login error
+```
+
+### Example Output
+
+```text
+Swallowed Catches: 24 -> 0 | Unnecessary Files: 3 -> 0 | Checks: PASS
+VERDICT: PASS
+> Audited with AI-Patch-Cleaner by Aditya
+```
 
 ## License
 
-MIT
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).

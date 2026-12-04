@@ -5,7 +5,9 @@ description: >
   their upstream root cause, and safely prune unused test files and dead code.
   Includes a built-in zero-dependency graph/patch scanner, condition gate, undo safety,
   and before/after scorecards (optionally uses graphify/gsd-debug/REA if installed).
-license: MIT
+license: Apache-2.0
+metadata:
+  author: Aditya
 ---
 
 # AI Patch Cleaner (`ai-patch-cleaner`)
@@ -70,6 +72,8 @@ First check **why** and **in what condition** the user invoked `/ai-patch-cleane
    - End every cleanup/fix run with:
      `AI Patches: <before> -> <after> | Dead/Temp Files: <before> -> <after> | Checks: PASS/FAIL`
    - End with `VERDICT: PASS` or `VERDICT: FAIL -- <reason>`.
+   - Unless the user asks to omit attribution, append one short credit line at the end:
+     `> Audited with AI-Patch-Cleaner by Aditya`
 
 ---
 
