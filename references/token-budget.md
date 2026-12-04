@@ -7,12 +7,11 @@ Use deterministic tools first so you do not read 95% of unrelated files:
 1. If `graphify-out/graph.json` exists:
    - `graphify query "<topic>"`
    - `graphify path "<A>" "<B>"`
-2. Stack-specific dead-code scanners:
+2. Otherwise, run `ai-patch-cleaner`'s **built-in zero-dependency graph & patch scanner**:
+   - `python "<skill_dir>/scripts/repo_graph.py" .` (returns JSON with `stray_files`, `isolated_code_files`, and `patches`).
+3. Optional stack-specific deep scanners (if installed):
    - **JS/TS:** `npx knip --reporter compact`
    - **Python:** `vulture . --min-confidence 80` or `ruff check --select F401,F841 .`
-3. Universal pattern grep (`rg -n` or Python `re` scan, filenames + line numbers only):
-   - Patches/hacks: `TODO|FIXME|HACK|workaround|temp|patch|catch\s*\([^)]*\)\s*\{\s*\}`
-   - Stray files: `git status --short` and filename globs (`*test*`, `*debug*`, `*.bak`, `*_old*`, `*_v2*`).
 
 ## Tier 1 — Full-Read on Suspect Files (Spend Tokens Where Needed)
 Once Tier 0 narrows the scope to suspect/patch files and their upstream callers:

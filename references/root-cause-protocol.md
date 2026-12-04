@@ -20,7 +20,7 @@ When you encounter a patch in the codebase:
 3. **Fix at the Source (Reuse Before Writing):**
    - Check `utils/`, `lib/`, `shared/`, or `helpers/` before creating any new utility — reuse or fix the existing shared helper instead of duplicating it.
    - Fix the contract/logic in the upstream producer and remove the downstream band-aid patch completely.
-   - If the bug involves a compiled/bundled runtime where source doesn't match behavior, inspect the shipped bundle/binary statically via `/reverse-engineer-anything` before editing.
+   - **Built-in Bundle / Artifact Inspection (No External Tool Needed):** If the bug only reproduces in a built Electron `.asar`, `.zip`/`.crx`, or minified bundle and `/reverse-engineer-anything` is not installed, inspect it statically first (`npx asar list` / `python -m zipfile -l`, or inspect source maps / `dist/` strings) to locate the exact mismatched module before editing source.
 
 ## 2. Self-Contained Scientific Debugging Loop
 For tricky or recurring bugs, never guess-and-patch in a loop:

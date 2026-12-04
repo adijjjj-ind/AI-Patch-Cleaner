@@ -29,20 +29,19 @@ Automatically pick the mode from the user's request (no flags needed):
 
 ---
 
-## 2. Complexity Fast-Path & Optional Skill Router
+## 2. Complexity Fast-Path & Built-In Tools
 
-`ai-patch-cleaner` is **100% self-contained** (works standalone with zero external plugins). Adapt depth to the bug size:
+`ai-patch-cleaner` is **100% self-contained** (includes its own built-in zero-dependency graph & patch scanner at [scripts/repo_graph.py](scripts/repo_graph.py), plus built-in artifact inspection fallbacks). Adapt depth to the bug size:
 - **Fast-Path (1–2 files, clear bug):** Skip heavy session files/subagents — read the suspect file(s) in full, fix the upstream root cause, and verify immediately.
-- **Deep-Path (complex, multi-file, or recurring bug):** Run the built-in Scientific Debugging Loop in [references/root-cause-protocol.md](references/root-cause-protocol.md) (and optionally invoke installed helper skills below if present):
+- **Deep-Path (complex, multi-file, or recurring bug):** Run `python "<skill_dir>/scripts/repo_graph.py" .` (or `graphify` if present) and follow the built-in Scientific Debugging Loop in [references/root-cause-protocol.md](references/root-cause-protocol.md).
 
-| Signal / Need | Optional Helper (If Installed) |
+| Signal / Need | Built-In First, Optional Upgrade If Installed |
 |---|---|
-| `graphify-out/graph.json` exists | **`graphify`** (`query` / `path` / `explain`, then `graphify update .` after edits) |
-| Multi-session persistent debug needed | **`gsd-debug`** (`--diagnose` / `.planning/debug/`) or **`systematic-debugging`** |
-| Writing/refactoring the fix | **`karpathy-guidelines`** (surgical minimal diff, no speculative bloat) |
-| Bug only in built bundle, ASAR, or binary | **`reverse-engineer-anything`** (static bundle/binary inspection) |
-| Multi-axis diff / PR check | **`code-review-and-quality`** |
-| Final proof & completion gate | **`gravitas`** (run real tests/build/typecheck; end with `VERDICT: PASS/FAIL`) |
+| Dependency graph & isolated files | **Built-in** `scripts/repo_graph.py` *(or `graphify` if `graphify-out/` exists)* |
+| Multi-session / complex root-cause | **Built-in** Scientific Debugging Loop *(or `gsd-debug` / `systematic-debugging`)* |
+| Surgical minimal code edits | **Built-in** Anti-Patch rules *(or `karpathy-guidelines`)* |
+| Bug only in built bundle, ASAR, or binary | **Built-in** bundle/ASAR/zip inspection *(or `reverse-engineer-anything`)* |
+| Multi-axis diff & final proof | **Built-in** `git diff` + test/build `VERDICT: PASS/FAIL` *(or `code-review-and-quality` / `gravitas`)* |
 
 ---
 
