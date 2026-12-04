@@ -15,9 +15,15 @@ license: MIT
 
 ---
 
-## 1. Zero-Config Auto-Mode
+## 1. Step 0 — User Condition Gate & Auto-Mode
 
-Automatically pick the mode from the user's request (no flags needed):
+First check **why** and **in what condition** the user invoked `/ai-patch-cleaner`:
+- **If the prompt is bare or ambiguous** (e.g., `/ai-patch-cleaner` alone, or *"check/fix karo"* without a clear target or goal), **STOP and ask 1 quick multiple-choice question** before scanning or editing:
+  1. **Audit & Cleanup:** Find AI patches + unused/test files in the repo *(read-only preview first)*
+  2. **Fix a Bug (Root Cause):** Trace and fix a specific broken feature/error at its upstream source
+  3. **Live Coding Guard:** Prevent patches and stray temp files while writing new code
+  4. **Diagnose Only (`--diagnose`):** Root-cause report only — do not edit or delete anything
+- **If the condition is already clear**, proceed immediately in the matching mode:
 - **Mode A — Live Coding Guard** (user is fixing a bug, adding a feature, or writing code):
   1. **Block Band-Aid Patches:** Never write empty/swallowed `catch {}`, `setTimeout` timing hacks, silent `|| []` fallbacks hiding `null`/schema bugs, or duplicated helpers.
   2. **Trace Upstream First:** Find the upstream producer/caller that caused the invalid state and fix it at the single source of truth.
