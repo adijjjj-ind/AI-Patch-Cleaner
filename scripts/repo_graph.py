@@ -51,6 +51,36 @@ STRAY_FILE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Band-aid risks: patterns that typically HIDE a bug rather than fix it. Unlike
+# PATCH_PATTERNS (generic slop), each entry names the bug it may be masking so the
+# agent can trace the real root cause. (kind, regex, risk, why).
+BAND_AID_PATTERNS = [
+    (
+        "silent_fallback",
+        re.compile(r"(\|\||\?\?)\s*(\[\s*\]|\{\s*\}|''|\"\"|``)"),
+        "high",
+        "fallback can turn missing/invalid upstream data into fake-valid data; trace the producer",
+    ),
+    (
+        "numeric_zero_fallback",
+        re.compile(r"\|\|\s*0\b"),
+        "medium",
+        "`|| 0` masks null/undefined/NaN; a real value of 0 is also swallowed",
+    ),
+    (
+        "catch_returns_default",
+        re.compile(r"catch\s*\([^)]*\)\s*\{\s*return\b|except(?:\s+[^:]+)?:\s*return\b"),
+        "high",
+        "catch/except returns a default, hiding the error instead of fixing its cause",
+    ),
+    (
+        "parse_swallow",
+        re.compile(r"JSON\.parse\b.*\bcatch\b|try\s*:\s*.*json\.loads\b"),
+        "medium",
+        "parse wrapped in swallow can feed malformed input downstream as if valid",
+    ),
+]
+
 
 def extract_python_imports(source: str) -> list[str]:
     refs: list[str] = []
@@ -121,6 +151,7 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
     code_files: list[str] = []
     stray_files: list[str] = []
     patches: list[dict] = []
+    band_aid_risks: list[dict] = []
 
     for cur, dirs, files in os.walk(root_dir):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
@@ -165,6 +196,12 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
                     patches.append({"file": rel, "line": idx, "kind": kind, "snippet": snippet})
             if is_ts and TS_ANY_RE.search(sline):
                 patches.append({"file": rel, "line": idx, "kind": "type_any", "snippet": snippet})
+            for kind, pat, risk, why in BAND_AID_PATTERNS:
+                if pat.search(sline):
+                    band_aid_risks.append({
+                        "file": rel, "line": idx, "kind": kind,
+                        "risk": risk, "why": why, "snippet": snippet,
+                    })
 
         # Dependency edges
         refs: list[str] = []
@@ -208,6 +245,8 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
         "isolated_confidence": "low -- stem-match heuristic, not path-resolved; verify before deleting",
         "patch_count": len(patches),
         "patches": patches[:100],
+        "band_aid_count": len(band_aid_risks),
+        "band_aid_risks": band_aid_risks[:100],
     }
 
 

@@ -33,6 +33,7 @@ First check **why** and **in what condition** the user invoked `/ai-patch-cleane
   3. **No Repo Junk:** Never leave `test_*.py`, `debug_*.*`, `*_v2.*`, or `*.bak` files inside the project. Use `scratch/` or delete temporary probes before finishing.
 - **Mode B — Repo Audit & Safe Cleanup** (user says *check, scan, clean, find patches, delete unused*):
   1. **Patch-as-Beacon:** Treat existing patches (`HACK`, `workaround`, empty `catch`, `*_fix.*`) as pointers directly to broken flows.
+  1a. **Band-Aid Risk Detector (`band_aid_risks`):** The scanner separately flags changes that likely *hide* a bug instead of fixing it — silent `|| []` / `?? {}` fallbacks that fake valid data, `catch`/`except` that returns a default, and parse-swallow. Each risk names the upstream bug it may be masking. Do not accept these as fixes: trace the producer and confirm the bug is gone, not hidden.
   2. **Numbered Choice Preview:** Present findings as a numbered list (`[1]`, `[2]`, `[3]` with `HIGH / MEDIUM / PROTECTED` confidence) so the user can reply `all`, `1, 3`, or `none`.
   3. **Graceful Fallback:** If `knip` or `vulture` is not installed, automatically use built-in `git` / `rg` / Python / PowerShell AST & pattern scanners without failing.
 

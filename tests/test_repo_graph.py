@@ -46,6 +46,28 @@ class TestRepoGraph(unittest.TestCase):
             self.assertNotIn(("conf.py", "type_any"), kinds)
             self.assertIn(("m.ts", "type_any"), kinds)
 
+    def test_band_aid_detects_silent_fallback_and_catch_return(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "svc.js"), "w", encoding="utf-8") as f:
+                f.write(
+                    "export function load(d) {\n"
+                    "  const items = d.items || [];\n"
+                    "  try { return parse(d); } catch (e) { return {}; }\n"
+                    "}\n"
+                )
+            res = repo_graph.scan_repo(tmp, diff_only=False)
+            kinds = {r["kind"] for r in res["band_aid_risks"]}
+            self.assertIn("silent_fallback", kinds)
+            self.assertIn("catch_returns_default", kinds)
+            self.assertTrue(all("why" in r and r["risk"] for r in res["band_aid_risks"]))
+
+    def test_band_aid_ignores_fallback_inside_string(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "s.js"), "w", encoding="utf-8") as f:
+                f.write('export const doc = "use x || [] here";\n')
+            res = repo_graph.scan_repo(tmp, diff_only=False)
+            self.assertEqual(res["band_aid_risks"], [])
+
     def test_test_dir_file_not_stray(self):
         with tempfile.TemporaryDirectory() as tmp:
             os.mkdir(os.path.join(tmp, "tests"))
