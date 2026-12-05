@@ -89,6 +89,12 @@ First check **why** and **in what condition** the user invoked `/ai-patch-cleane
 
 ---
 
+## 4a. Evidence HTML Report
+
+Generate a shareable, offline report that ties findings to proof:
+`python "<skill_dir>/scripts/report.py" --root . --out ai_patch_report.html --latest`
+It shows band-aid risks, generic patches, stray/isolated files (isolated = low confidence, not "dead"), the regression-proof `VERDICT`, and the cleanup/rollback status of the selected backup session. All repo-derived text is secret-redacted then HTML-escaped — never paste raw snippets into any other HTML yourself.
+
 ## 5. Deep References
 
 | File | Load When |

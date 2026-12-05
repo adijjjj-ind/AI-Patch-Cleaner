@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Evidence-based HTML report for AI-Patch-Cleaner.
+
+Renders one self-contained HTML file (inline CSS, no external requests) covering:
+  - band-aid risks and generic patches, with file:line, kind, confidence and the
+    reason/evidence for each;
+  - stray and isolated files (isolated shown as low-confidence, not "dead");
+  - the regression-proof verification VERDICT (from .ai_cleaner_verify.json);
+  - cleanup actions and rollback status (from a backup session manifest).
+
+Security: every value taken from the repository is treated as untrusted. All such
+text is secret-redacted first, then HTML-escaped, before it reaches the page --
+so a file path or code snippet can never inject markup or leak a credential.
+
+Stdlib only; Windows + POSIX.
+
+Usage:
+  python report.py --root . --out ai_patch_report.html [--session <id>|--latest]
+"""
+import argparse
+import html
+import json
+import os
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import repo_graph  # noqa: E402
+
+try:
+    import cleanup  # noqa: E402
+except Exception:  # pragma: no cover - cleanup is optional for reporting
+    cleanup = None
+
+# Secret redaction, applied BEFORE escaping. Keep the key, mask the value.
+_ASSIGN_RE = re.compile(
+    r"(?i)\b(api[_-]?key|secret(?:[_-]?key)?|token|password|passwd|pwd|access[_-]?key|"
+    r"client[_-]?secret|auth)\b(\s*[:=]\s*)(['\"]?)[^'\"\s]{6,}\3"
+)
+_WHOLE_PATTERNS = [
+    re.compile(r"AKIA[0-9A-Z]{16}"),                       # AWS access key id
+    re.compile(r"(?i)bearer\s+[A-Za-z0-9._\-]{8,}"),       # bearer token
+    re.compile(r"-----BEGIN[^-]+PRIVATE KEY-----"),        # private key header
+    re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"),  # email
+    re.compile(r"(?i)\bgh[pousr]_[A-Za-z0-9]{20,}\b"),     # GitHub token
+]
+_REDACTED = "[REDACTED]"
+
+
+def redact(text: str) -> str:
+    text = _ASSIGN_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{_REDACTED}", text)
+    for pat in _WHOLE_PATTERNS:
+        text = pat.sub(_REDACTED, text)
+    return text
+
+
+def safe(text: object) -> str:
+    """Redact secrets, then HTML-escape. Use for ALL repository-derived text."""
+    return html.escape(redact(str(text)), quote=True)
+
+
+def _load_json(path: str) -> dict | None:
+    try:
+        with open(path, encoding="utf-8") as fp:
+            return json.load(fp)
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def gather(root: str, session: str | None, want_latest: bool) -> dict:
+    root = os.path.abspath(root)
+    scan = repo_graph.scan_repo(root, diff_only=False)
+    verify = _load_json(os.path.join(root, ".ai_cleaner_verify.json"))
+    manifest = None
+    if cleanup is not None:
+        sessions = cleanup.list_sessions(root)
+        chosen = (sessions[-1] if want_latest and sessions else session)
+        if chosen and chosen in sessions:
+            manifest = cleanup._load_manifest(root, chosen)
+    return {"root": root, "scan": scan, "verify": verify, "manifest": manifest}
+
+
+def _verdict(verify: dict | None) -> tuple[str, str]:
+    if not verify:
+        return "N/A", "no verification run recorded"
+    base = verify.get("baseline", {})
+    conf = verify.get("confirm")
+    if conf and not base.get("passed", True) and conf.get("passed"):
+        return "PASS", "repro test failed at baseline and passes after the fix"
+    if verify.get("phase") == "baseline":
+        return "PENDING", "baseline captured; fix not yet confirmed"
+    return "FAIL", "not proven: see verification state"
+
+
+def _rows(items: list[dict], cols: list[tuple[str, str]]) -> str:
+    out = []
+    for it in items:
+        tds = "".join(f"<td>{safe(it.get(key, ''))}</td>" for _, key in cols)
+        out.append(f"<tr>{tds}</tr>")
+    return "\n".join(out)
+
+
+def build_html(data: dict) -> str:
+    scan = data["scan"]
+    verify = data["verify"]
+    manifest = data["manifest"]
+    verdict, why = _verdict(verify)
+    vclass = {"PASS": "ok", "FAIL": "bad", "PENDING": "warn", "N/A": "muted"}[verdict]
+
+    risks = scan.get("band_aid_risks", [])
+    patches = scan.get("patches", [])
+    stray = scan.get("stray_files", [])
+    isolated = scan.get("isolated_code_files", [])
+
+    risk_rows = _rows(risks, [("File", "file"), ("Line", "line"), ("Kind", "kind"),
+                              ("Risk", "risk"), ("Why (evidence)", "why"), ("Snippet", "snippet")])
+    patch_rows = _rows(patches, [("File", "file"), ("Line", "line"),
+                                 ("Kind", "kind"), ("Snippet", "snippet")])
+    stray_rows = "\n".join(f"<li>{safe(s)}</li>" for s in stray)
+    iso_rows = "\n".join(f"<li>{safe(s)}</li>" for s in isolated)
+
+    cleanup_html = "<p class='muted'>No cleanup session selected.</p>"
+    if manifest:
+        c_rows = _rows(manifest.get("entries", []),
+                       [("Original", "orig"), ("Backup", "backup"),
+                        ("Status", "status"), ("Note", "note")])
+        counts: dict[str, int] = {}
+        for e in manifest.get("entries", []):
+            counts[e.get("status", "?")] = counts.get(e.get("status", "?"), 0) + 1
+        summary = ", ".join(f"{safe(k)}={v}" for k, v in counts.items())
+        cleanup_html = (
+            f"<p>Session <code>{safe(manifest.get('session_id'))}</code> "
+            f"(status: {safe(manifest.get('status'))}). Rollback/cleanup counts: {summary}</p>"
+            "<table><thead><tr><th>Original</th><th>Backup</th><th>Status</th>"
+            f"<th>Note</th></tr></thead><tbody>{c_rows}</tbody></table>"
+        )
+
+    generated = time.strftime("%Y-%m-%dT%H:%M:%S")
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>AI-Patch-Cleaner Evidence Report</title>
+<style>
+ body{{font:14px/1.5 system-ui,Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b;background:#fafafa}}
+ h1{{font-size:1.5rem}} h2{{font-size:1.1rem;margin-top:2rem;border-bottom:1px solid #ddd;padding-bottom:.3rem}}
+ table{{border-collapse:collapse;width:100%;margin:.5rem 0;background:#fff}}
+ th,td{{border:1px solid #e0e0e0;padding:.4rem .6rem;text-align:left;vertical-align:top}}
+ th{{background:#f0f0f0}} code{{background:#f0f0f0;padding:.1rem .3rem;border-radius:3px}}
+ .verdict{{display:inline-block;padding:.3rem .8rem;border-radius:4px;font-weight:700}}
+ .ok{{background:#1f7a1f;color:#fff}} .bad{{background:#b00020;color:#fff}}
+ .warn{{background:#b8860b;color:#fff}} .muted{{color:#777}}
+ .tiles{{display:flex;gap:1rem;flex-wrap:wrap;margin:1rem 0}}
+ .tile{{background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:.8rem 1.2rem;min-width:7rem}}
+ .tile b{{display:block;font-size:1.6rem}}
+</style></head><body>
+<h1>AI-Patch-Cleaner — Evidence Report</h1>
+<p class="muted">Repository: <code>{safe(data['root'])}</code> · generated {safe(generated)}</p>
+
+<h2>Verification</h2>
+<p>Regression-proof verdict: <span class="verdict {vclass}">{safe(verdict)}</span>
+ &nbsp;<span class="muted">{safe(why)}</span></p>
+
+<div class="tiles">
+ <div class="tile"><b>{len(risks)}</b>band-aid risks</div>
+ <div class="tile"><b>{len(patches)}</b>generic patches</div>
+ <div class="tile"><b>{len(stray)}</b>stray files</div>
+ <div class="tile"><b>{len(isolated)}</b>isolated files</div>
+</div>
+
+<h2>Band-aid risks (patches that may hide a bug)</h2>
+<table><thead><tr><th>File</th><th>Line</th><th>Kind</th><th>Risk</th>
+<th>Why (evidence)</th><th>Snippet</th></tr></thead>
+<tbody>{risk_rows or '<tr><td colspan="6" class="muted">None found.</td></tr>'}</tbody></table>
+
+<h2>Generic patches &amp; slop</h2>
+<table><thead><tr><th>File</th><th>Line</th><th>Kind</th><th>Snippet</th></tr></thead>
+<tbody>{patch_rows or '<tr><td colspan="4" class="muted">None found.</td></tr>'}</tbody></table>
+
+<h2>Stray / temp files</h2>
+<ul>{stray_rows or '<li class="muted">None.</li>'}</ul>
+
+<h2>Isolated files <span class="muted">(low confidence — stem-match heuristic, NOT proven dead)</span></h2>
+<ul>{iso_rows or '<li class="muted">None.</li>'}</ul>
+
+<h2>Cleanup &amp; rollback</h2>
+{cleanup_html}
+
+<p class="muted">Findings are investigation triggers, not automatic bug verdicts.
+Repository content is secret-redacted and HTML-escaped.
+&gt; Audited with AI-Patch-Cleaner by Aditya</p>
+</body></html>
+"""
+
+
+def generate(root: str, out: str, session: str | None = None, want_latest: bool = False) -> str:
+    data = gather(root, session, want_latest)
+    html_text = build_html(data)
+    with open(out, "w", encoding="utf-8") as fp:
+        fp.write(html_text)
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description="Generate an evidence-based HTML report.")
+    p.add_argument("--root", default=".")
+    p.add_argument("--out", default="ai_patch_report.html")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--session")
+    g.add_argument("--latest", action="store_true")
+    args = p.parse_args(argv)
+    out = generate(args.root, args.out, session=args.session, want_latest=args.latest)
+    print(f"Report written to {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

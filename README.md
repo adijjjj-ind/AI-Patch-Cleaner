@@ -72,6 +72,14 @@ Refuses symlinks, path traversal, protected dirs (`.git`, `node_modules`, ...) a
 
 Crash-safe: the move is journalled before it happens, the manifest is written atomically (`os.replace` + `fsync`), and `cleanup.py recover --session <id>` reconciles the manifest with disk — a moved file is never left untracked. Rollback re-validates every manifest path (rejecting absolute, traversal, symlink, out-of-session or protected paths) and never trusts manifest contents blindly.
 
+**Evidence HTML report** — one self-contained page with findings, file/line, confidence, the verification verdict, and cleanup/rollback status:
+
+```bash
+python scripts/report.py --root . --out ai_patch_report.html --latest
+```
+
+All repository-derived text is secret-redacted (API keys, tokens, AWS/GitHub keys, bearer tokens, emails, private-key headers) and then HTML-escaped, so a snippet can neither inject markup nor leak a credential. No external requests; opens offline.
+
 ### Limitations
 
 - The pre-commit guard can be bypassed with `git commit --no-verify`; for hard enforcement add a CI check too.
