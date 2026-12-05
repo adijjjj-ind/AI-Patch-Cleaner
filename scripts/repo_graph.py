@@ -5,17 +5,22 @@ Works standalone without requiring external graphify, knip, or vulture installs.
 """
 
 import ast
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import tokenize
 from collections import defaultdict
 
 SKIP_DIRS = {
     ".git", "node_modules", "dist", "build", ".next", ".venv", "venv",
     "__pycache__", "graphify-out", ".agents", ".gemini", ".kiro", "_ai_cleaner_trash",
 }
+# Directories whose files are legitimately test/debug artifacts, so stray-file
+# detection is suppressed inside them (a real test suite is not repo junk).
+STRAY_SKIP_DIRS = {"tests", "test", "spec", "__tests__", "e2e"}
 CODE_EXTS = {".py", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"}
 PROTECTED_NAMES = {
     "main", "index", "app", "server", "cli", "preload", "background",
@@ -28,10 +33,19 @@ JS_IMPORT_RE = re.compile(
 PATCH_PATTERNS = [
     ("swallowed_catch", re.compile(r"catch\s*\([^)]*\)\s*\{\s*\}|except(?:\s+[^:]+)?:\s*pass\b")),
     ("hack_comment", re.compile(r"\b(TODO|FIXME|HACK|workaround|band-?aid)\b", re.IGNORECASE)),
-    ("type_suppress", re.compile(r"@ts-ignore|@ts-nocheck|#\s*type:\s*ignore|:\s*any\b")),
+    ("type_suppress", re.compile(r"@ts-ignore|@ts-nocheck|#\s*type:\s*ignore")),
     ("timing_hack", re.compile(r"setTimeout\s*\(|time\.sleep\s*\(")),
     ("hardcoded_url_ip", re.compile(r"http://(?!localhost\b|127\.0\.0\.1\b)[^\s'\"`>]+|\b(?:\d{1,3}\.){3}\d{1,3}\b")),
 ]
+# `: any` is only a type-suppression smell in TypeScript; in Python/regex it is
+# noise, so it is scanned separately and only for .ts/.tsx files.
+TS_ANY_RE = re.compile(r":\s*any\b")
+# Comment + string-literal spans, blanked before patch scanning so a pattern's
+# own text inside a string or comment is not reported as a real patch.
+JS_SCRUB_RE = re.compile(
+    r"//[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`(?:\\.|[^`\\])*`",
+    re.DOTALL,
+)
 STRAY_FILE_RE = re.compile(
     r"(^test[_-]|[_-]test\.|^debug|[_-]tmp|\.bak$|\.tmp$|_old\.|_v2\.|New Text Document)",
     re.IGNORECASE,
@@ -50,6 +64,35 @@ def extract_python_imports(source: str) -> list[str]:
     except SyntaxError:
         pass
     return refs
+
+
+def _blank_span(lines: list[str], srow: int, scol: int, erow: int, ecol: int) -> None:
+    """Replace a token span with spaces, preserving line/column positions."""
+    if srow == erow:
+        ln = lines[srow - 1]
+        lines[srow - 1] = ln[:scol] + " " * (ecol - scol) + ln[ecol:]
+        return
+    lines[srow - 1] = lines[srow - 1][:scol] + " " * (len(lines[srow - 1]) - scol)
+    for r in range(srow, erow - 1):
+        lines[r] = " " * len(lines[r])
+    lines[erow - 1] = " " * ecol + lines[erow - 1][ecol:]
+
+
+def scrub_python(content: str) -> str:
+    """Blank out string and comment contents so patch regexes do not match them."""
+    lines = content.split("\n")
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(content).readline):
+            if tok.type in (tokenize.STRING, tokenize.COMMENT):
+                _blank_span(lines, tok.start[0], tok.start[1], tok.end[0], tok.end[1])
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return content
+    return "\n".join(lines)
+
+
+def scrub_js(content: str) -> str:
+    """Blank out JS/TS comments and string literals, preserving newlines."""
+    return JS_SCRUB_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), content)
 
 
 def get_changed_files(root_dir: str) -> set[str]:
@@ -87,7 +130,8 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
             if changed_filter is not None and rel not in changed_filter:
                 continue
             all_files.append(rel)
-            if STRAY_FILE_RE.search(fname):
+            parts = set(rel.lower().split("/"))
+            if STRAY_FILE_RE.search(fname) and not (parts & STRAY_SKIP_DIRS):
                 stray_files.append(rel)
             _, ext = os.path.splitext(fname.lower())
             if ext in CODE_EXTS:
@@ -108,16 +152,19 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
         except OSError:
             continue
 
-        # Patch & slop scan
-        for idx, line in enumerate(content.splitlines(), 1):
+        # Patch & slop scan on string/comment-scrubbed source (no self-matches),
+        # reporting snippets from the original lines.
+        is_py = rel.endswith(".py")
+        scrubbed = scrub_python(content) if is_py else scrub_js(content)
+        orig_lines = content.split("\n")
+        is_ts = rel.endswith((".ts", ".tsx"))
+        for idx, sline in enumerate(scrubbed.split("\n"), 1):
+            snippet = orig_lines[idx - 1].strip()[:120] if idx <= len(orig_lines) else ""
             for kind, pat in PATCH_PATTERNS:
-                if pat.search(line):
-                    patches.append({
-                        "file": rel,
-                        "line": idx,
-                        "kind": kind,
-                        "snippet": line.strip()[:120],
-                    })
+                if pat.search(sline):
+                    patches.append({"file": rel, "line": idx, "kind": kind, "snippet": snippet})
+            if is_ts and TS_ANY_RE.search(sline):
+                patches.append({"file": rel, "line": idx, "kind": "type_any", "snippet": snippet})
 
         # Dependency edges
         refs: list[str] = []
@@ -158,6 +205,7 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
         "code_files": len(code_files),
         "stray_files": stray_files,
         "isolated_code_files": isolated,
+        "isolated_confidence": "low -- stem-match heuristic, not path-resolved; verify before deleting",
         "patch_count": len(patches),
         "patches": patches[:100],
     }

@@ -28,6 +28,32 @@ class TestRepoGraph(unittest.TestCase):
             res = repo_graph.scan_repo(tmp, diff_only=True)
             self.assertEqual(res["isolated_code_files"], [])
 
+    def test_catch_inside_string_not_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "app.js"), "w", encoding="utf-8") as f:
+                f.write('const msg = "catch (e) {}";\n// catch (e) {}\nexport const x = 1;\n')
+            res = repo_graph.scan_repo(tmp, diff_only=False)
+            self.assertFalse(any(p["kind"] == "swallowed_catch" for p in res["patches"]))
+
+    def test_py_any_not_flagged_but_ts_any_is(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "conf.py"), "w", encoding="utf-8") as f:
+                f.write("opts = {}\nopts['x'] = any([1])\nval: any = 1\n")
+            with open(os.path.join(tmp, "m.ts"), "w", encoding="utf-8") as f:
+                f.write("let v: any = 1;\n")
+            res = repo_graph.scan_repo(tmp, diff_only=False)
+            kinds = {(p["file"], p["kind"]) for p in res["patches"]}
+            self.assertNotIn(("conf.py", "type_any"), kinds)
+            self.assertIn(("m.ts", "type_any"), kinds)
+
+    def test_test_dir_file_not_stray(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkdir(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "tests", "test_x.py"), "w", encoding="utf-8") as f:
+                f.write("def test_ok():\n    assert True\n")
+            res = repo_graph.scan_repo(tmp, diff_only=False)
+            self.assertNotIn("tests/test_x.py", res["stray_files"])
+
 
 if __name__ == "__main__":
     unittest.main()
