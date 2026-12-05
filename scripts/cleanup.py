@@ -122,9 +122,12 @@ def _evidence(root: str, scan: dict) -> dict:
     referenced: dict = {}
     try:
         import depgraph
-        referenced = depgraph.analyze(root).get("referenced", {})
+        # Evidence threshold is 'probable': confirmed + probable edges count as
+        # evidence of use; 'uncertain' (dynamic/computed) never does. If analysis
+        # fails, referenced stays empty -- cleanup then still never calls a file dead.
+        referenced = depgraph.referenced_counts(root, min_confidence="probable")
     except Exception:
-        referenced = {}  # dependency graph is best-effort evidence; never block cleanup
+        referenced = {}
     return {"stray": stray, "isolated": isolated, "referenced": referenced}
 
 

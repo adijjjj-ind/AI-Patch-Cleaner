@@ -124,7 +124,7 @@ def _dep_html(dep: dict | None) -> str:
     unresolved = dep.get("unresolved", [])
     npm = dep.get("npm", {})
     cycle = dep.get("cycle", [])
-    rows = _rows(edges[:200], [("From", "from"), ("To", "to"),
+    rows = _rows(edges[:200], [("From", "from"), ("Line", "line"), ("To", "to"),
                                ("Ref", "ref"), ("Kind", "kind"), ("Confidence", "confidence")])
     unused = ", ".join(safe(u) for u in npm.get("unused_dependencies", [])) or "none"
     cycle_html = (f"<p class='verdict warn'>Dependency cycle: "
@@ -136,9 +136,9 @@ def _dep_html(dep: dict | None) -> str:
         f"{cycle_html}"
         f"<p>{len(edges)} resolved edges, {len(unresolved)} unresolved references. "
         f"Declared npm deps never imported: {unused}.</p>"
-        "<table><thead><tr><th>From</th><th>To</th><th>Ref</th><th>Kind</th>"
+        "<table><thead><tr><th>From</th><th>Line</th><th>To</th><th>Ref</th><th>Kind</th>"
         f"<th>Confidence</th></tr></thead><tbody>"
-        f"{rows or '<tr><td colspan=5 class=muted>No edges.</td></tr>'}</tbody></table>{extra}"
+        f"{rows or '<tr><td colspan=6 class=muted>No edges.</td></tr>'}</tbody></table>{extra}"
     )
 
 
