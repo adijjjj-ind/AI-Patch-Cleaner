@@ -45,6 +45,23 @@ class TestVerifyRunner(unittest.TestCase):
             self.assertEqual(c.returncode, 1)
             self.assertIn("VERDICT: FAIL", c.stdout)
 
+    def test_unrelated_passing_command_cannot_fake_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repro = f'{sys.executable} -c "import sys; sys.exit(1)"'   # fails
+            unrelated = f'{sys.executable} -c "import sys; sys.exit(0)"'  # passes
+            b = _run(["baseline", "--test", repro], tmp)
+            self.assertEqual(b.returncode, 0)
+            c = _run(["confirm", "--test", unrelated], tmp)
+            self.assertEqual(c.returncode, 1)
+            self.assertIn("does not match the baseline command", c.stdout)
+            self.assertNotIn("VERDICT: PASS", c.stdout)
+
+    def test_confirm_without_baseline_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            c = _run(["confirm", "--test", "echo hi"], tmp)
+            self.assertEqual(c.returncode, 1)
+            self.assertIn("no baseline", c.stdout)
+
 
 class TestPreCommitGuard(unittest.TestCase):
     def _git(self, args, cwd):
@@ -68,6 +85,34 @@ class TestPreCommitGuard(unittest.TestCase):
             with open(os.path.join(tmp, "ok.js"), "w", encoding="utf-8") as f:
                 f.write("export const x = compute(input);\n")
             self._git(["add", "ok.js"], tmp)
+            code, lines = precommit_check.evaluate(tmp, warn=False)
+            self.assertEqual(code, 0)
+            self.assertEqual(lines, [])
+
+    def _write(self, tmp, name, text):
+        with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_staged_band_aid_blocks_even_if_worktree_cleaned(self):
+        # Suspicious code is STAGED; working tree is then cleaned but NOT re-staged.
+        # The guard must still block, because the staged snapshot is what commits.
+        with tempfile.TemporaryDirectory() as tmp:
+            self._git(["init"], tmp)
+            self._write(tmp, "svc.js", "export const items = data || [];\n")
+            self._git(["add", "svc.js"], tmp)
+            self._write(tmp, "svc.js", "export const items = data;\n")  # unstaged cleanup
+            code, lines = precommit_check.evaluate(tmp, warn=False)
+            self.assertEqual(code, 1)
+            self.assertTrue(any("silent_fallback" in ln for ln in lines))
+
+    def test_clean_staged_passes_even_if_worktree_dirty(self):
+        # Staged snapshot is clean; working tree has an unstaged band-aid.
+        # The guard must allow, because that band-aid is not being committed.
+        with tempfile.TemporaryDirectory() as tmp:
+            self._git(["init"], tmp)
+            self._write(tmp, "svc.js", "export const items = data;\n")
+            self._git(["add", "svc.js"], tmp)
+            self._write(tmp, "svc.js", "export const items = data || [];\n")  # unstaged
             code, lines = precommit_check.evaluate(tmp, warn=False)
             self.assertEqual(code, 0)
             self.assertEqual(lines, [])

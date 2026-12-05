@@ -21,6 +21,7 @@ import os
 import subprocess
 import sys
 import time
+import uuid
 
 STATE = ".ai_cleaner_verify.json"
 
@@ -44,7 +45,15 @@ def _save(state: dict) -> None:
 
 def cmd_baseline(args) -> int:
     r = run_test(args.test)
-    _save({"phase": "baseline", "test": args.test, "target": args.target, "baseline": r})
+    _save({
+        "schema": 1,
+        "session_id": uuid.uuid4().hex,
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "phase": "baseline",
+        "test": args.test,
+        "target": args.target,
+        "baseline": r,
+    })
     if r["passed"]:
         print("VERDICT: FAIL -- baseline test PASSED; no bug reproduced. "
               "Write a test that fails first, then re-run baseline.")
@@ -58,19 +67,40 @@ def cmd_confirm(args) -> int:
     if not os.path.exists(STATE):
         print("VERDICT: FAIL -- no baseline found. Run verify.py baseline first.")
         return 1
-    with open(STATE, encoding="utf-8") as fp:
-        state = json.load(fp)
-    base = state.get("baseline", {})
-    r = run_test(args.test)
-    state["phase"] = "confirm"
-    state["confirm"] = r
-    _save(state)
+    try:
+        with open(STATE, encoding="utf-8") as fp:
+            state = json.load(fp)
+    except (json.JSONDecodeError, OSError):
+        print(f"VERDICT: FAIL -- verification state {STATE} is missing or malformed. "
+              "Re-run baseline.")
+        return 1
+    # Reject malformed / incomplete state (schema, session id, baseline result).
+    base = state.get("baseline")
+    if (state.get("schema") != 1 or not state.get("session_id")
+            or not state.get("test") or not isinstance(base, dict)
+            or "passed" not in base):
+        print("VERDICT: FAIL -- verification state is incomplete or from an older format. "
+              "Re-run baseline.")
+        return 1
+    # Integrity: confirm MUST use the exact command recorded at baseline, or the
+    # proof is meaningless (an unrelated passing command could fake a PASS).
+    if args.test != state["test"]:
+        print("VERDICT: FAIL -- confirm command does not match the baseline command.\n"
+              f"  baseline: {state['test']}\n  confirm : {args.test}\n"
+              "Run confirm with the exact same repro test.")
+        return 1
     if base.get("passed", True):
         print("VERDICT: FAIL -- baseline never failed; cannot prove a regression fix.")
         return 1
+    r = run_test(args.test)
+    state["phase"] = "confirm"
+    state["confirmed"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    state["confirm"] = r
+    _save(state)
     if r["passed"]:
         print(f"VERDICT: PASS -- repro test now PASSES (was failing, exit "
-              f"{base.get('exit_code')} -> {r['exit_code']}). Fix verified with evidence.")
+              f"{base.get('exit_code')} -> {r['exit_code']}). Fix verified with evidence. "
+              f"session {state['session_id']}.")
         return 0
     print(f"VERDICT: FAIL -- test still failing after fix (exit {r['exit_code']}). "
           "Bug not fixed; trace the root cause.")

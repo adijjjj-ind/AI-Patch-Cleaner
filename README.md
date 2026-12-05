@@ -39,6 +39,34 @@ VERDICT: PASS
 > Audited with AI-Patch-Cleaner by Aditya
 ```
 
+## Evidence-Based Verification
+
+**Regression proof** — a fix is only verified when the repro test failed before it and passes after:
+
+```bash
+python scripts/verify.py baseline --test "<repro cmd>"   # must FAIL (bug reproduced)
+# apply the root-cause fix
+python scripts/verify.py confirm  --test "<same cmd>"    # must PASS -> VERDICT: PASS
+```
+
+`confirm` only emits `VERDICT: PASS` when the recorded baseline failed and the **exact same** command now passes. A different command, a missing/malformed state file, or a baseline that never failed all yield `VERDICT: FAIL`.
+
+**Pre-commit guard** — blocks commits that add new band-aid patches:
+
+```bash
+python scripts/install_hook.py        # non-destructive; backs up any existing hook
+APC_WARN=1 git commit ...             # warn instead of block
+```
+
+The guard scans the **staged git snapshot** (`git show :path`), not the working tree, so unstaged edits cannot hide a staged band-aid.
+
+### Limitations
+
+- The pre-commit guard can be bypassed with `git commit --no-verify`; for hard enforcement add a CI check too.
+- Band-aid/slop findings are **investigation triggers, not automatic bug verdicts** — `|| 0`, `setTimeout`, `rescue()` and hardcoded URLs are sometimes legitimate.
+- `isolated_code_files` is a low-confidence stem-match heuristic; verify before deleting.
+- PHP/Laravel analysis is regex + import-edge based, not a full AST or Composer/route graph.
+
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).

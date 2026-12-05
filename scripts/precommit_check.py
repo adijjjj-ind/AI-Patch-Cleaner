@@ -15,10 +15,37 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import repo_graph  # noqa: E402
 
 
+def _staged_paths(root: str) -> list[str]:
+    """Paths staged for commit (added/copied/modified/renamed; deletions excluded)."""
+    res = subprocess.run(
+        ["git", "-C", root, "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+        capture_output=True, text=True,
+    )
+    return [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
+
+
+def _staged_content(root: str, path: str) -> str | None:
+    """Read a file's STAGED contents from the git index (`git show :path`),
+    not the working tree -- so unstaged edits cannot hide a staged band-aid."""
+    res = subprocess.run(
+        ["git", "-C", root, "show", f":{path}"],
+        capture_output=True, text=True, errors="ignore",
+    )
+    return res.stdout if res.returncode == 0 else None
+
+
 def evaluate(root: str, warn: bool) -> tuple[int, list[str]]:
-    """Return (exit_code, message_lines) for the repo at root."""
-    report = repo_graph.scan_repo(root, diff_only=True)
-    risks = report.get("band_aid_risks", [])
+    """Return (exit_code, message_lines) by scanning the STAGED snapshot of root."""
+    risks: list[dict] = []
+    for path in _staged_paths(root):
+        _, ext = os.path.splitext(path.lower())
+        if ext not in repo_graph.CODE_EXTS:
+            continue
+        content = _staged_content(root, path)
+        if content is None:
+            continue
+        _, file_risks = repo_graph.scan_file_text(path, content)
+        risks.extend(file_risks)
     if not risks:
         return 0, []
     lines = ["AI-Patch-Cleaner: band-aid risk(s) in changed files "

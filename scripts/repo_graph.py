@@ -162,6 +162,40 @@ def extract_php_imports(source: str) -> list[str]:
     return refs
 
 
+def scan_file_text(rel: str, content: str) -> tuple[list[dict], list[dict]]:
+    """Scan one file's source text. Returns (patches, band_aid_risks).
+
+    Works on any source string (working-tree file or a staged git blob), so the
+    pre-commit guard can scan exactly what will be committed.
+    """
+    is_py = rel.endswith(".py")
+    is_php = rel.endswith(".php")
+    if is_py:
+        scrubbed = scrub_python(content)
+    elif is_php:
+        scrubbed = scrub_php(content)
+    else:
+        scrubbed = scrub_js(content)
+    orig_lines = content.split("\n")
+    is_ts = rel.endswith((".ts", ".tsx"))
+    patches: list[dict] = []
+    risks: list[dict] = []
+    for idx, sline in enumerate(scrubbed.split("\n"), 1):
+        snippet = orig_lines[idx - 1].strip()[:120] if idx <= len(orig_lines) else ""
+        for kind, pat in PATCH_PATTERNS:
+            if pat.search(sline):
+                patches.append({"file": rel, "line": idx, "kind": kind, "snippet": snippet})
+        if is_ts and TS_ANY_RE.search(sline):
+            patches.append({"file": rel, "line": idx, "kind": "type_any", "snippet": snippet})
+        for kind, pat, risk, why in BAND_AID_PATTERNS:
+            if pat.search(sline):
+                risks.append({
+                    "file": rel, "line": idx, "kind": kind,
+                    "risk": risk, "why": why, "snippet": snippet,
+                })
+    return patches, risks
+
+
 def get_changed_files(root_dir: str) -> set[str]:
     """Return relative paths of modified/untracked files from git status."""
     changed: set[str] = set()
@@ -220,33 +254,14 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
         except OSError:
             continue
 
-        # Patch & slop scan on string/comment-scrubbed source (no self-matches),
-        # reporting snippets from the original lines.
-        is_py = rel.endswith(".py")
-        is_php = rel.endswith(".php")
-        if is_py:
-            scrubbed = scrub_python(content)
-        elif is_php:
-            scrubbed = scrub_php(content)
-        else:
-            scrubbed = scrub_js(content)
-        orig_lines = content.split("\n")
-        is_ts = rel.endswith((".ts", ".tsx"))
-        for idx, sline in enumerate(scrubbed.split("\n"), 1):
-            snippet = orig_lines[idx - 1].strip()[:120] if idx <= len(orig_lines) else ""
-            for kind, pat in PATCH_PATTERNS:
-                if pat.search(sline):
-                    patches.append({"file": rel, "line": idx, "kind": kind, "snippet": snippet})
-            if is_ts and TS_ANY_RE.search(sline):
-                patches.append({"file": rel, "line": idx, "kind": "type_any", "snippet": snippet})
-            for kind, pat, risk, why in BAND_AID_PATTERNS:
-                if pat.search(sline):
-                    band_aid_risks.append({
-                        "file": rel, "line": idx, "kind": kind,
-                        "risk": risk, "why": why, "snippet": snippet,
-                    })
+        # Patch & band-aid scan on string/comment-scrubbed source (no self-matches).
+        fp_patches, fp_risks = scan_file_text(rel, content)
+        patches.extend(fp_patches)
+        band_aid_risks.extend(fp_risks)
 
         # Dependency edges
+        is_py = rel.endswith(".py")
+        is_php = rel.endswith(".php")
         refs: list[str] = []
         if is_py:
             refs = extract_python_imports(content)
