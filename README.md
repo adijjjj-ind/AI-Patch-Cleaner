@@ -80,12 +80,21 @@ python scripts/report.py --root . --out ai_patch_report.html --latest
 
 All repository-derived text is secret-redacted (API keys, tokens, AWS/GitHub keys, bearer tokens, emails, private-key headers) and then HTML-escaped, so a snippet can neither inject markup nor leak a credential. No external requests; opens offline.
 
+**Dependency graph (Blade / Vue / JS-TS / npm)** — evidence of what depends on what:
+
+```bash
+python scripts/depgraph.py .
+```
+
+Resolves JS/TS/Vue imports (relative, `@/` alias, dynamic `import()`, `require`), Blade `@include`/`@extends`/`@each`/`@component` and `<x-...>` components, and npm `package.json` (declared vs actually-imported dependencies, scripts). Every edge is tagged **confirmed** (explicit, resolved), **probable** (by convention), or **uncertain** (dynamic/computed). It reports unresolved references, unused declared npm deps, and a dependency cycle if present. Cleanup uses this as evidence: a file with inbound references is never recommended for deletion. Absence of a reference is reported as "no evidence", never as proof a file is dead.
+
 ### Limitations
 
 - The pre-commit guard can be bypassed with `git commit --no-verify`; for hard enforcement add a CI check too.
 - Band-aid/slop findings are **investigation triggers, not automatic bug verdicts** — `|| 0`, `setTimeout`, `rescue()` and hardcoded URLs are sometimes legitimate.
 - `isolated_code_files` is a low-confidence stem-match heuristic; verify before deleting.
 - PHP/Laravel analysis is regex + import-edge based, not a full AST or Composer/route graph.
+- The dependency graph resolves common patterns (relative, `@/` alias, Blade view names); it does not read custom webpack/vite aliases, PSR-4 autoload maps, or framework auto-discovery. Treat `uncertain`/unresolved items as "needs a human", not dead.
 
 ## License
 

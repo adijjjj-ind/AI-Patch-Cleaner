@@ -30,6 +30,11 @@ import repo_graph  # noqa: E402
 import verify  # noqa: E402
 
 try:
+    import depgraph  # noqa: E402
+except Exception:  # pragma: no cover
+    depgraph = None
+
+try:
     import cleanup  # noqa: E402
 except Exception:  # pragma: no cover - cleanup is optional for reporting
     cleanup = None
@@ -85,8 +90,14 @@ def gather(root: str, session: str | None, want_latest: bool) -> dict:
             manifest = _load_json(mpath)
             if manifest is None:
                 warning = f"manifest for session '{chosen}' is missing or corrupt"
+    dep = None
+    if depgraph is not None:
+        try:
+            dep = depgraph.analyze(root)
+        except Exception:
+            dep = None
     return {"root": root, "scan": scan, "verify": verify,
-            "manifest": manifest, "manifest_warning": warning}
+            "manifest": manifest, "manifest_warning": warning, "depgraph": dep}
 
 
 def _verdict(verify_state: dict | None) -> tuple[str, str]:
@@ -104,6 +115,31 @@ def _rows(items: list[dict], cols: list[tuple[str, str]]) -> str:
         tds = "".join(f"<td>{safe(it.get(key, ''))}</td>" for _, key in cols)
         out.append(f"<tr>{tds}</tr>")
     return "\n".join(out)
+
+
+def _dep_html(dep: dict | None) -> str:
+    if not dep:
+        return "<p class='muted'>Dependency graph unavailable.</p>"
+    edges = dep.get("edges", [])
+    unresolved = dep.get("unresolved", [])
+    npm = dep.get("npm", {})
+    cycle = dep.get("cycle", [])
+    rows = _rows(edges[:200], [("From", "from"), ("To", "to"),
+                               ("Ref", "ref"), ("Kind", "kind"), ("Confidence", "confidence")])
+    unused = ", ".join(safe(u) for u in npm.get("unused_dependencies", [])) or "none"
+    cycle_html = (f"<p class='verdict warn'>Dependency cycle: "
+                  f"{' &rarr; '.join(safe(c) for c in cycle)}</p>" if cycle else "")
+    extra = ""
+    if len(edges) > 200:
+        extra = f"<p class='muted'>Showing 200 of {len(edges)} edges.</p>"
+    return (
+        f"{cycle_html}"
+        f"<p>{len(edges)} resolved edges, {len(unresolved)} unresolved references. "
+        f"Declared npm deps never imported: {unused}.</p>"
+        "<table><thead><tr><th>From</th><th>To</th><th>Ref</th><th>Kind</th>"
+        f"<th>Confidence</th></tr></thead><tbody>"
+        f"{rows or '<tr><td colspan=5 class=muted>No edges.</td></tr>'}</tbody></table>{extra}"
+    )
 
 
 def build_html(data: dict) -> str:
@@ -190,6 +226,9 @@ def build_html(data: dict) -> str:
 
 <h2>Isolated files <span class="muted">(low confidence — stem-match heuristic, NOT proven dead)</span></h2>
 <ul>{iso_rows or '<li class="muted">None.</li>'}</ul>
+
+<h2>Dependency graph <span class="muted">(confidence: confirmed / probable / uncertain)</span></h2>
+{_dep_html(data.get('depgraph'))}
 
 <h2>Cleanup &amp; rollback</h2>
 {cleanup_html}

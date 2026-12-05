@@ -89,6 +89,12 @@ First check **why** and **in what condition** the user invoked `/ai-patch-cleane
 
 ---
 
+## 3a. Dependency Graph (Evidence Before Deletion)
+
+Before declaring anything unused, build the cross-language graph:
+`python "<skill_dir>/scripts/depgraph.py" .`
+It resolves JS/TS/Vue imports (relative, `@/` alias, dynamic `import()`, `require`), Blade `@include`/`@extends`/`@component`/`<x-...>`, and npm `package.json` (declared-vs-used deps). Each edge is tagged `confirmed` / `probable` / `uncertain`. A file with inbound references has evidence of use — never recommend it for deletion. Report `uncertain` and unresolved references as "needs a human", never as dead. `cleanup.py` consults this graph automatically.
+
 ## 4a. Evidence HTML Report
 
 Generate a shareable, offline report that ties findings to proof:

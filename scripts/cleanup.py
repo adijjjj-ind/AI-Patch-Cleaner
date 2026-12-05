@@ -119,13 +119,24 @@ def resolve_safe(root: str, target: str) -> tuple[str, str, str | None]:
 def _evidence(root: str, scan: dict) -> dict:
     stray = set(scan.get("stray_files", []))
     isolated = set(scan.get("isolated_code_files", []))
-    return {"stray": stray, "isolated": isolated}
+    referenced: dict = {}
+    try:
+        import depgraph
+        referenced = depgraph.analyze(root).get("referenced", {})
+    except Exception:
+        referenced = {}  # dependency graph is best-effort evidence; never block cleanup
+    return {"stray": stray, "isolated": isolated, "referenced": referenced}
 
 
 def classify(rel: str, ev: dict) -> tuple[str, bool, str]:
     """Return (confidence, recommended, reason)."""
     _, ext = os.path.splitext(rel.lower())
     is_code = ext in repo_graph.CODE_EXTS
+    n_ref = ev.get("referenced", {}).get(rel, 0)
+    if n_ref:
+        # Dependency-graph evidence that the file is used -> never auto-recommend.
+        return "high", False, (f"referenced by {n_ref} file(s) in the dependency graph "
+                               "(evidence of use) -- not recommended")
     if rel in ev["stray"]:
         return "medium", True, "matches stray/temp-file pattern (test_/debug/.bak/_v2 ...)"
     if rel in ev["isolated"]:
