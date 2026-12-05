@@ -21,7 +21,7 @@ SKIP_DIRS = {
 # Directories whose files are legitimately test/debug artifacts, so stray-file
 # detection is suppressed inside them (a real test suite is not repo junk).
 STRAY_SKIP_DIRS = {"tests", "test", "spec", "__tests__", "e2e"}
-CODE_EXTS = {".py", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"}
+CODE_EXTS = {".py", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".php"}
 PROTECTED_NAMES = {
     "main", "index", "app", "server", "cli", "preload", "background",
     "popup", "content", "manifest", "setup", "manage", "conftest",
@@ -29,6 +29,11 @@ PROTECTED_NAMES = {
 
 JS_IMPORT_RE = re.compile(
     r"""(?:import\s+.*?\s+from\s+['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|require\s*\(\s*['"]([^'"]+)['"]\s*\))"""
+)
+# PHP: `use App\Models\User;` / `use App\Foo as Bar;` and require/include '...'.
+PHP_IMPORT_RE = re.compile(
+    r"""(?:^\s*use\s+([\\\w]+)|require(?:_once)?\s*\(?\s*['"]([^'"]+)['"]|include(?:_once)?\s*\(?\s*['"]([^'"]+)['"])""",
+    re.MULTILINE,
 )
 PATCH_PATTERNS = [
     ("swallowed_catch", re.compile(r"catch\s*\([^)]*\)\s*\{\s*\}|except(?:\s+[^:]+)?:\s*pass\b")),
@@ -44,6 +49,11 @@ TS_ANY_RE = re.compile(r":\s*any\b")
 # own text inside a string or comment is not reported as a real patch.
 JS_SCRUB_RE = re.compile(
     r"//[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`(?:\\.|[^`\\])*`",
+    re.DOTALL,
+)
+# PHP scrub: `//` and `#` line comments, `/* */` blocks, single/double strings.
+PHP_SCRUB_RE = re.compile(
+    r"//[^\n]*|#[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"",
     re.DOTALL,
 )
 STRAY_FILE_RE = re.compile(
@@ -78,6 +88,18 @@ BAND_AID_PATTERNS = [
         re.compile(r"JSON\.parse\b.*\bcatch\b|try\s*:\s*.*json\.loads\b"),
         "medium",
         "parse wrapped in swallow can feed malformed input downstream as if valid",
+    ),
+    (
+        "laravel_rescue_swallow",
+        re.compile(r"\brescue\s*\("),
+        "high",
+        "Laravel rescue() swallows the exception and returns a default; the real failure is hidden",
+    ),
+    (
+        "laravel_report_continue",
+        re.compile(r"\breport\s*\(\s*\$\w+\s*\)\s*;"),
+        "medium",
+        "report($e) logs the error then lets execution continue as if nothing failed",
     ),
 ]
 
@@ -123,6 +145,21 @@ def scrub_python(content: str) -> str:
 def scrub_js(content: str) -> str:
     """Blank out JS/TS comments and string literals, preserving newlines."""
     return JS_SCRUB_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), content)
+
+
+def scrub_php(content: str) -> str:
+    """Blank out PHP comments and string literals, preserving newlines."""
+    return PHP_SCRUB_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), content)
+
+
+def extract_php_imports(source: str) -> list[str]:
+    """Return referenced names/paths from PHP `use` and require/include statements."""
+    refs: list[str] = []
+    for m in PHP_IMPORT_RE.finditer(source):
+        ref = m.group(1) or m.group(2) or m.group(3)
+        if ref:
+            refs.append(ref)
+    return refs
 
 
 def get_changed_files(root_dir: str) -> set[str]:
@@ -186,7 +223,13 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
         # Patch & slop scan on string/comment-scrubbed source (no self-matches),
         # reporting snippets from the original lines.
         is_py = rel.endswith(".py")
-        scrubbed = scrub_python(content) if is_py else scrub_js(content)
+        is_php = rel.endswith(".php")
+        if is_py:
+            scrubbed = scrub_python(content)
+        elif is_php:
+            scrubbed = scrub_php(content)
+        else:
+            scrubbed = scrub_js(content)
         orig_lines = content.split("\n")
         is_ts = rel.endswith((".ts", ".tsx"))
         for idx, sline in enumerate(scrubbed.split("\n"), 1):
@@ -205,8 +248,10 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
 
         # Dependency edges
         refs: list[str] = []
-        if rel.endswith(".py"):
+        if is_py:
             refs = extract_python_imports(content)
+        elif is_php:
+            refs = extract_php_imports(content)
         else:
             for m in JS_IMPORT_RE.finditer(content):
                 ref = m.group(1) or m.group(2) or m.group(3)
@@ -214,7 +259,7 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
                     refs.append(ref)
 
         for ref in refs:
-            ref_stem = os.path.splitext(os.path.basename(ref.replace(".", "/")))[0].lower()
+            ref_stem = os.path.splitext(os.path.basename(ref.replace(".", "/").replace("\\", "/")))[0].lower()
             for target in stem_to_files.get(ref_stem, []):
                 if target != rel:
                     outbound[rel].append(target)

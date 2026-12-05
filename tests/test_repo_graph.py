@@ -68,6 +68,29 @@ class TestRepoGraph(unittest.TestCase):
             res = repo_graph.scan_repo(tmp, diff_only=False)
             self.assertEqual(res["band_aid_risks"], [])
 
+    def test_php_laravel_band_aids_and_import_edge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "User.php"), "w", encoding="utf-8") as f:
+                f.write("<?php\nnamespace App\\Models;\nclass User {}\n")
+            with open(os.path.join(tmp, "Service.php"), "w", encoding="utf-8") as f:
+                f.write(
+                    "<?php\nuse App\\Models\\User;\n"
+                    "function load($d) {\n"
+                    "  $items = $d['items'] ?? [];\n"
+                    "  return rescue(fn() => risky(), []);\n"
+                    "  // rescue(fake) in a comment must not match\n"
+                    "}\n"
+                )
+            res = repo_graph.scan_repo(tmp, diff_only=False)
+            kinds = {r["kind"] for r in res["band_aid_risks"]}
+            self.assertIn("silent_fallback", kinds)
+            self.assertIn("laravel_rescue_swallow", kinds)
+            # exactly one rescue match -> the commented one is scrubbed out
+            rescue_hits = [r for r in res["band_aid_risks"] if r["kind"] == "laravel_rescue_swallow"]
+            self.assertEqual(len(rescue_hits), 1)
+            # `use App\Models\User` resolves User.php as imported, not isolated
+            self.assertNotIn("User.php", res["isolated_code_files"])
+
     def test_test_dir_file_not_stray(self):
         with tempfile.TemporaryDirectory() as tmp:
             os.mkdir(os.path.join(tmp, "tests"))
