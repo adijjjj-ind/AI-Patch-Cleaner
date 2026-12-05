@@ -73,8 +73,11 @@ First check **why** and **in what condition** the user invoked `/ai-patch-cleane
 ## 4. Undo Safety Net & Plain-Language Reporting
 
 1. **Undo Checkpoint Before Destructive Edits/Deletes:**
-   - In a git repo with clean/staged state: note the current commit hash (`git rev-parse --short HEAD`) and provide a 1-line restore command (`git checkout -- ...` or `git reset --hard <sha>`).
-   - In a non-git folder: move deleted files to `_ai_cleaner_trash/<timestamp>/` instead of permanent deletion (unless the user explicitly asks for permanent delete), and provide the 1-line restore command.
+   - Use the built-in safe-cleanup tool — it is dry-run by default, never hard-deletes, and backs up with sha256 before moving anything:
+     - `python "<skill_dir>/scripts/cleanup.py" --root . plan <paths...>` — preview with confidence + dependency evidence (moves nothing).
+     - `python "<skill_dir>/scripts/cleanup.py" --root . apply <paths...> --yes` — move the recommended files to `_ai_cleaner_trash/<session>/` (add `--force` only for low-confidence/isolated files, with explicit user approval).
+     - `python "<skill_dir>/scripts/cleanup.py" --root . rollback --session <id>` — restore, verifying each file's sha256; it never overwrites a file the user has since changed, and resumes after an interrupted run.
+   - In a git repo you may instead note the commit hash (`git rev-parse --short HEAD`) and restore with `git checkout -- ...` / `git reset --hard <sha>`.
 2. **Plain-Language Summary (No Jargon):**
    - Explain clearly: **What was actually broken** → **What patch was removed** → **What root fix was applied**.
 3. **Before → After Scorecard:**

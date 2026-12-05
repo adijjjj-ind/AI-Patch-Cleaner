@@ -60,6 +60,16 @@ APC_WARN=1 git commit ...             # warn instead of block
 
 The guard scans the **staged git snapshot** (`git show :path`), not the working tree, so unstaged edits cannot hide a staged band-aid.
 
+**Safe cleanup + rollback** — dry-run by default, never hard-deletes, sha256-verified undo:
+
+```bash
+python scripts/cleanup.py plan  path/to/file ...            # dry-run: evidence + confidence
+python scripts/cleanup.py apply path/to/file ... --yes      # move to _ai_cleaner_trash/<session>/
+python scripts/cleanup.py rollback --latest                 # restore, verifying hashes
+```
+
+Refuses symlinks, path traversal, protected dirs (`.git`, `node_modules`, ...) and anything outside the project root. Isolated code is never moved without `--force`. Rollback never overwrites a file you changed afterward and resumes after an interruption.
+
 ### Limitations
 
 - The pre-commit guard can be bypassed with `git commit --no-verify`; for hard enforcement add a CI check too.
