@@ -27,6 +27,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import uuid
 
@@ -43,6 +44,48 @@ def sha256_file(path: str) -> str:
         for chunk in iter(lambda: fp.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _atomic_write_json(path: str, obj: dict) -> None:
+    """Write JSON atomically: temp file in the same dir, fsync, then os.replace.
+    A crash leaves the previous valid manifest intact (replace is atomic)."""
+    d = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(dir=d, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fp:
+            json.dump(obj, fp, indent=2)
+            fp.flush()
+            os.fsync(fp.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
+def _contained(root: str, base: str, rel: str) -> str | None:
+    """Return the absolute path for rel if it is a safe, contained relative path
+    under `base` (no absolute, no traversal, no symlink); else None. Used to
+    re-validate every path read back from a manifest -- never trust it blindly."""
+    if not rel or os.path.isabs(rel) or os.path.splitdrive(rel)[0]:
+        return None
+    parts = rel.replace("\\", "/").split("/")
+    if ".." in parts or "" in parts:
+        return None
+    ap = os.path.abspath(os.path.join(root, rel))
+    real_base = os.path.realpath(base)
+    # Reject if any existing component on the way is a symlink, or the target is.
+    if os.path.islink(ap):
+        return None
+    real = os.path.realpath(ap)
+    if real != real_base and not real.startswith(real_base + os.sep):
+        return None
+    return ap
+
+
+def _protected_rel(root: str, abspath: str) -> bool:
+    rel = os.path.relpath(abspath, root).replace("\\", "/")
+    return bool(set(rel.split("/")) & PROTECTED)
 
 
 def resolve_safe(root: str, target: str) -> tuple[str, str, str | None]:
@@ -141,8 +184,7 @@ def apply(root: str, targets: list[str], force: bool) -> dict:
     mpath = os.path.join(sdir, "manifest.json")
 
     def flush():
-        with open(mpath, "w", encoding="utf-8") as fp:
-            json.dump(manifest, fp, indent=2)
+        _atomic_write_json(mpath, manifest)
 
     flush()
     for e in to_move:
@@ -155,12 +197,18 @@ def apply(root: str, targets: list[str], force: bool) -> dict:
             flush()
             continue
         os.makedirs(os.path.dirname(backup) or files_dir, exist_ok=True)
-        shutil.move(src, backup)
-        manifest["entries"].append({
+        # Journal the intended move BEFORE touching the file. If a crash happens
+        # between the move and the status update, reconcile() can still find and
+        # account for the backup -- no moved file is ever left untracked.
+        entry = {
             "orig": e["rel"], "backup": os.path.relpath(backup, root).replace("\\", "/"),
-            "sha256": digest, "size": e["size"], "status": "moved",
-        })
-        flush()  # per-entry flush -> interruption-safe
+            "sha256": digest, "size": e["size"], "status": "pending",
+        }
+        manifest["entries"].append(entry)
+        flush()
+        shutil.move(src, backup)
+        entry["status"] = "moved"
+        flush()
     manifest["status"] = "complete"
     flush()
     moved = sum(1 for x in manifest["entries"] if x["status"] == "moved")
@@ -182,6 +230,47 @@ def list_sessions(root: str) -> list[str]:
                   if os.path.isfile(os.path.join(base, d, "manifest.json")))
 
 
+def reconcile(root: str, session: str) -> dict:
+    """Make the manifest consistent with disk after a possible crash.
+    - pending entry whose backup exists (correct hash) -> moved.
+    - pending entry whose original still exists         -> aborted (move never happened).
+    - backup file on disk not referenced by any entry   -> recorded as orphan_backup.
+    Returns the (mutated, persisted) manifest."""
+    sdir = _session_dir(root, session)
+    files_base = os.path.join(sdir, "files")
+    mpath = os.path.join(sdir, "manifest.json")
+    manifest = _load_manifest(root, session)
+    changed = False
+    for e in manifest.get("entries", []):
+        if e.get("status") != "pending":
+            continue
+        backup_abs = _contained(root, files_base, e.get("backup", ""))
+        orig_abs = os.path.join(root, e.get("orig", "").replace("/", os.sep))
+        if backup_abs and os.path.exists(backup_abs) and sha256_file(backup_abs) == e.get("sha256"):
+            e["status"] = "moved"
+        elif os.path.exists(orig_abs):
+            e["status"] = "aborted"  # file safe in place; move did not complete
+        else:
+            e["status"] = "lost"
+        changed = True
+    tracked = {e.get("backup") for e in manifest.get("entries", [])}
+    if os.path.isdir(files_base):
+        for cur, _d, files in os.walk(files_base):
+            for fn in files:
+                rb = os.path.relpath(os.path.join(cur, fn), root).replace("\\", "/")
+                if rb not in tracked:
+                    orig_rel = os.path.relpath(os.path.join(cur, fn), files_base).replace("\\", "/")
+                    manifest.setdefault("entries", []).append({
+                        "orig": orig_rel, "backup": rb,
+                        "sha256": sha256_file(os.path.join(cur, fn)),
+                        "status": "moved", "note": "recovered orphan backup",
+                    })
+                    changed = True
+    if changed:
+        _atomic_write_json(mpath, manifest)
+    return manifest
+
+
 def rollback(root: str, session: str | None) -> dict:
     root = os.path.abspath(root)
     sessions = list_sessions(root)
@@ -192,14 +281,26 @@ def rollback(root: str, session: str | None) -> dict:
     if session not in sessions:
         print(f"Session {session} not found. Available: {', '.join(sessions)}")
         return {"restored": 0, "skipped": 0}
-    manifest = _load_manifest(root, session)
-    mpath = os.path.join(_session_dir(root, session), "manifest.json")
+    sdir = _session_dir(root, session)
+    files_base = os.path.join(sdir, "files")
+    mpath = os.path.join(sdir, "manifest.json")
+    manifest = reconcile(root, session)  # crash recovery first
     restored = skipped = 0
     for e in manifest["entries"]:
         if e.get("status") != "moved":
             continue
-        backup = os.path.join(root, e["backup"].replace("/", os.sep))
-        dest = os.path.join(root, e["orig"].replace("/", os.sep))
+        # Never trust manifest paths: re-validate containment for backup and dest.
+        backup = _contained(root, files_base, e.get("backup", ""))
+        dest = _contained(root, root, e.get("orig", ""))
+        if backup is None or dest is None:
+            e["status"] = "rollback_rejected_unsafe_path"
+            skipped += 1
+            print(f"  REJECT {e.get('orig')} -- manifest path failed safety validation.")
+            continue
+        if _protected_rel(root, dest):
+            e["status"] = "rollback_rejected_protected"
+            skipped += 1
+            continue
         if not os.path.exists(backup):
             e["status"] = "rollback_missing_backup"
             skipped += 1
@@ -209,7 +310,6 @@ def rollback(root: str, session: str | None) -> dict:
             skipped += 1
             continue
         if os.path.exists(dest):
-            # Never discard the user's newer file.
             if sha256_file(dest) == e["sha256"]:
                 e["status"] = "restored"  # already identical
                 restored += 1
@@ -227,10 +327,8 @@ def rollback(root: str, session: str | None) -> dict:
             continue
         e["status"] = "restored"
         restored += 1
-        with open(mpath, "w", encoding="utf-8") as fp:  # flush per entry
-            json.dump(manifest, fp, indent=2)
-    with open(mpath, "w", encoding="utf-8") as fp:
-        json.dump(manifest, fp, indent=2)
+        _atomic_write_json(mpath, manifest)  # flush per entry, atomically
+    _atomic_write_json(mpath, manifest)
     print(f"Rollback {session}: {restored} restored, {skipped} skipped.")
     return {"restored": restored, "skipped": skipped, "session": session}
 
@@ -249,6 +347,8 @@ def build_parser() -> argparse.ArgumentParser:
     g = rb.add_mutually_exclusive_group()
     g.add_argument("--session")
     g.add_argument("--latest", action="store_true")
+    rc = sub.add_parser("recover", help="Reconcile a session's manifest with disk after a crash.")
+    rc.add_argument("--session", required=True)
     sub.add_parser("list", help="List backup sessions.")
     return p
 
@@ -268,6 +368,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "rollback":
         rollback(root, None if args.latest else args.session)
+        return 0
+    if args.cmd == "recover":
+        m = reconcile(os.path.abspath(root), args.session)
+        counts: dict[str, int] = {}
+        for e in m.get("entries", []):
+            counts[e.get("status", "?")] = counts.get(e.get("status", "?"), 0) + 1
+        print(f"Reconciled {args.session}: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
         return 0
     if args.cmd == "list":
         sessions = list_sessions(root)

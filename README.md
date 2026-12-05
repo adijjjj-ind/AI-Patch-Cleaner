@@ -70,6 +70,8 @@ python scripts/cleanup.py rollback --latest                 # restore, verifying
 
 Refuses symlinks, path traversal, protected dirs (`.git`, `node_modules`, ...) and anything outside the project root. Isolated code is never moved without `--force`. Rollback never overwrites a file you changed afterward and resumes after an interruption.
 
+Crash-safe: the move is journalled before it happens, the manifest is written atomically (`os.replace` + `fsync`), and `cleanup.py recover --session <id>` reconciles the manifest with disk — a moved file is never left untracked. Rollback re-validates every manifest path (rejecting absolute, traversal, symlink, out-of-session or protected paths) and never trusts manifest contents blindly.
+
 ### Limitations
 
 - The pre-commit guard can be bypassed with `git commit --no-verify`; for hard enforcement add a CI check too.

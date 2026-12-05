@@ -147,5 +147,119 @@ class TestSafeCleanup(unittest.TestCase):
             self.assertEqual(len(cleanup.list_sessions(tmp)), 1)
 
 
+class TestRecoveryHardening(unittest.TestCase):
+    # Critical 1: crash AFTER move, BEFORE status update (entry left "pending").
+    def test_reconcile_marks_pending_backup_as_moved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = os.path.join(tmp, "debug_x.txt")
+            write(f, "data\n")
+            m = cleanup.apply(tmp, ["debug_x.txt"], force=False)
+            session = m["session_id"]
+            # Simulate crash: file is in backup, but entry status reverted to pending.
+            man = manifest_of(tmp, session)
+            man["entries"][0]["status"] = "pending"
+            man["status"] = "in_progress"
+            mpath = os.path.join(tmp, cleanup.TRASH_DIR, session, "manifest.json")
+            with open(mpath, "w", encoding="utf-8") as fp:
+                json.dump(man, fp)
+            fixed = cleanup.reconcile(tmp, session)
+            self.assertEqual(fixed["entries"][0]["status"], "moved")
+            res = cleanup.rollback(tmp, session)
+            self.assertEqual(res["restored"], 1)
+
+    # Critical 1: crash BEFORE move completed (pending, file still in place).
+    def test_reconcile_marks_pending_as_aborted_when_move_never_happened(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session = "20260101-000000-deadbeef"
+            sdir = os.path.join(tmp, cleanup.TRASH_DIR, session)
+            os.makedirs(os.path.join(sdir, "files"))
+            write(os.path.join(tmp, "keep.txt"), "still here\n")
+            man = {"schema": 1, "session_id": session, "status": "in_progress",
+                   "entries": [{"orig": "keep.txt",
+                                "backup": f"{cleanup.TRASH_DIR}/{session}/files/keep.txt",
+                                "sha256": "x", "status": "pending"}]}
+            with open(os.path.join(sdir, "manifest.json"), "w", encoding="utf-8") as fp:
+                json.dump(man, fp)
+            fixed = cleanup.reconcile(tmp, session)
+            self.assertEqual(fixed["entries"][0]["status"], "aborted")
+            self.assertTrue(os.path.exists(os.path.join(tmp, "keep.txt")))
+
+    # Critical 1: an orphan backup not referenced by the manifest is recovered.
+    def test_reconcile_recovers_orphan_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session = "20260101-000000-cafe0000"
+            fdir = os.path.join(tmp, cleanup.TRASH_DIR, session, "files")
+            os.makedirs(fdir)
+            write(os.path.join(fdir, "lost.txt"), "orphan\n")
+            man = {"schema": 1, "session_id": session, "status": "in_progress", "entries": []}
+            with open(os.path.join(tmp, cleanup.TRASH_DIR, session, "manifest.json"),
+                      "w", encoding="utf-8") as fp:
+                json.dump(man, fp)
+            fixed = cleanup.reconcile(tmp, session)
+            self.assertTrue(any(e.get("note") == "recovered orphan backup"
+                                for e in fixed["entries"]))
+
+    # Critical 2: atomic manifest write round-trips valid JSON.
+    def test_atomic_write_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "m.json")
+            cleanup._atomic_write_json(p, {"a": 1})
+            cleanup._atomic_write_json(p, {"a": 2, "b": [1, 2]})
+            with open(p, encoding="utf-8") as fp:
+                self.assertEqual(json.load(fp), {"a": 2, "b": [1, 2]})
+            self.assertEqual([f for f in os.listdir(tmp) if f.endswith(".tmp")], [])
+
+    # Critical 3: malicious manifest paths are rejected on rollback.
+    def test_rollback_rejects_malicious_manifest_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session = "20260101-000000-abcd0000"
+            sdir = os.path.join(tmp, cleanup.TRASH_DIR, session, "files")
+            os.makedirs(sdir)
+            write(os.path.join(sdir, "x.txt"), "data\n")
+            sha = cleanup.sha256_file(os.path.join(sdir, "x.txt"))
+            man = {"schema": 1, "session_id": session, "status": "complete", "entries": [
+                {"orig": "../../escape.txt",
+                 "backup": f"{cleanup.TRASH_DIR}/{session}/files/x.txt",
+                 "sha256": sha, "status": "moved"},
+            ]}
+            with open(os.path.join(tmp, cleanup.TRASH_DIR, session, "manifest.json"),
+                      "w", encoding="utf-8") as fp:
+                json.dump(man, fp)
+            res = cleanup.rollback(tmp, session)
+            self.assertEqual(res["restored"], 0)
+            self.assertEqual(res["skipped"], 1)
+            self.assertFalse(os.path.exists(os.path.join(os.path.dirname(tmp), "escape.txt")))
+
+    # Critical 3: backup path pointing outside the session dir is rejected.
+    def test_rollback_rejects_backup_outside_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(os.path.join(tmp, "secret.txt"), "secret\n")
+            sha = cleanup.sha256_file(os.path.join(tmp, "secret.txt"))
+            session = "20260101-000000-11112222"
+            sdir = os.path.join(tmp, cleanup.TRASH_DIR, session, "files")
+            os.makedirs(sdir)
+            man = {"schema": 1, "session_id": session, "status": "complete", "entries": [
+                {"orig": "copied.txt", "backup": "secret.txt", "sha256": sha, "status": "moved"},
+            ]}
+            with open(os.path.join(tmp, cleanup.TRASH_DIR, session, "manifest.json"),
+                      "w", encoding="utf-8") as fp:
+                json.dump(man, fp)
+            res = cleanup.rollback(tmp, session)
+            self.assertEqual(res["restored"], 0)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "copied.txt")))
+
+    # Repeated rollback is idempotent (second run restores nothing new).
+    def test_repeated_rollback_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(os.path.join(tmp, "debug_x.txt"), "data\n")
+            m = cleanup.apply(tmp, ["debug_x.txt"], force=False)
+            r1 = cleanup.rollback(tmp, m["session_id"])
+            r2 = cleanup.rollback(tmp, m["session_id"])
+            self.assertEqual(r1["restored"], 1)
+            self.assertEqual(r2["restored"], 0)  # already restored; nothing left to do
+            self.assertEqual(r2["skipped"], 0)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "debug_x.txt")))
+
+
 if __name__ == "__main__":
     unittest.main()
