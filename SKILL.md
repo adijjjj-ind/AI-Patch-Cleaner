@@ -95,6 +95,12 @@ Before declaring anything unused, build the cross-language graph:
 `python "<skill_dir>/scripts/depgraph.py" .`
 It resolves JS/TS/Vue imports (relative, `@/` alias, dynamic `import()`, `require`), Blade `@include`/`@extends`/`@component`/`<x-...>`, and npm `package.json` (declared-vs-used deps). Each edge is tagged `confirmed` / `probable` / `uncertain`. A file with inbound references has evidence of use — never recommend it for deletion. Report `uncertain` and unresolved references as "needs a human", never as dead. `cleanup.py` consults this graph automatically.
 
+## 3b. Runtime Evidence (Opt-In, Non-Destructive)
+
+Never instrument or run the user's app yourself. Ask the user to produce coverage from their own test/run, then ingest it:
+`python "<skill_dir>/scripts/runtime.py" --root .` (auto-detects `coverage.json`, `coverage/coverage-final.json`, `clover.xml`) or `--list executed.txt`.
+Executed files are `definitely_active`. A file NOT executed is NEVER dead: Laravel console commands, jobs, listeners, migrations, routes, `bin/` and cron are `runtime_dependent` (never auto-delete); everything else with no evidence is `no_evidence` (investigate). `cleanup.py` uses this only to withhold a deletion, never to add one.
+
 ## 4a. Evidence HTML Report
 
 Generate a shareable, offline report that ties findings to proof:

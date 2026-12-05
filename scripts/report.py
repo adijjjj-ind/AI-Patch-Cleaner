@@ -35,6 +35,11 @@ except Exception:  # pragma: no cover
     depgraph = None
 
 try:
+    import runtime  # noqa: E402
+except Exception:  # pragma: no cover
+    runtime = None
+
+try:
     import cleanup  # noqa: E402
 except Exception:  # pragma: no cover - cleanup is optional for reporting
     cleanup = None
@@ -96,8 +101,19 @@ def gather(root: str, session: str | None, want_latest: bool) -> dict:
             dep = depgraph.analyze(root)
         except Exception:
             dep = None
-    return {"root": root, "scan": scan, "verify": verify,
-            "manifest": manifest, "manifest_warning": warning, "depgraph": dep}
+    rt = None
+    if runtime is not None:
+        try:
+            executed = runtime.load_executed(root)
+            counts: dict[str, int] = {}
+            for info in runtime.classify(root).values():
+                c = info["classification"]
+                counts[c] = counts.get(c, 0) + 1
+            rt = {"executed": sorted(executed), "counts": counts}
+        except Exception:
+            rt = None
+    return {"root": root, "scan": scan, "verify": verify, "manifest": manifest,
+            "manifest_warning": warning, "depgraph": dep, "runtime": rt}
 
 
 def _verdict(verify_state: dict | None) -> tuple[str, str]:
@@ -140,6 +156,19 @@ def _dep_html(dep: dict | None) -> str:
         f"<th>Confidence</th></tr></thead><tbody>"
         f"{rows or '<tr><td colspan=6 class=muted>No edges.</td></tr>'}</tbody></table>{extra}"
     )
+
+
+def _runtime_html(rt: dict | None) -> str:
+    if not rt:
+        return ("<p class='muted'>No runtime evidence ingested. Run "
+                "<code>runtime.py</code> with opt-in coverage to add it.</p>")
+    counts = rt.get("counts", {})
+    summary = ", ".join(f"{safe(k)}={v}" for k, v in sorted(counts.items())) or "none"
+    executed = rt.get("executed", [])
+    items = "\n".join(f"<li>{safe(x)}</li>" for x in executed[:200])
+    more = f"<p class='muted'>Showing 200 of {len(executed)}.</p>" if len(executed) > 200 else ""
+    return (f"<p>{len(executed)} executed file(s). Classification: {summary}.</p>"
+            f"<ul>{items or '<li class=muted>None executed.</li>'}</ul>{more}")
 
 
 def build_html(data: dict) -> str:
@@ -229,6 +258,9 @@ def build_html(data: dict) -> str:
 
 <h2>Dependency graph <span class="muted">(confidence: confirmed / probable / uncertain)</span></h2>
 {_dep_html(data.get('depgraph'))}
+
+<h2>Runtime evidence <span class="muted">(opt-in coverage; absence is NOT proof of death)</span></h2>
+{_runtime_html(data.get('runtime'))}
 
 <h2>Cleanup &amp; rollback</h2>
 {cleanup_html}

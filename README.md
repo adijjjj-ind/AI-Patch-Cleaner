@@ -88,6 +88,16 @@ python scripts/depgraph.py .
 
 Resolves JS/TS/Vue imports (relative, `@/` alias, dynamic `import()`, `require`), Blade `@include`/`@extends`/`@each`/`@component` and `<x-...>` components, and npm `package.json` (declared vs actually-imported dependencies, scripts). Every edge is tagged **confirmed** (explicit, resolved), **probable** (by convention), or **uncertain** (dynamic/computed). It reports unresolved references, unused declared npm deps, and a dependency cycle if present. Cleanup uses this as evidence: a file with inbound references is never recommended for deletion. Absence of a reference is reported as "no evidence", never as proof a file is dead.
 
+**Runtime evidence (opt-in)** — positive proof of use from coverage you already produce:
+
+```bash
+python scripts/runtime.py --root .            # auto-detect coverage.json / coverage-final.json / clover.xml
+python scripts/runtime.py --list executed.txt # or a plain list of executed paths
+python scripts/runtime.py --classify          # per-file: definitely_active / runtime_dependent / probably_used / no_evidence
+```
+
+It never runs or instruments your app — it ingests artifacts from your own test/run. Executed files become `definitely_active`. A file **not** executed is never called dead: framework/scheduler code (Laravel console commands, jobs, listeners, migrations, routes, `bin/`, cron) is marked `runtime_dependent` and never recommended for deletion, and everything else with no evidence is `no_evidence` (investigate), not dead. Cleanup uses execution and runtime-dependence as evidence to withhold deletion — never to add one.
+
 ### Limitations
 
 - The pre-commit guard can be bypassed with `git commit --no-verify`; for hard enforcement add a CI check too.

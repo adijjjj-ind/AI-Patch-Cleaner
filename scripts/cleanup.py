@@ -128,13 +128,30 @@ def _evidence(root: str, scan: dict) -> dict:
         referenced = depgraph.referenced_counts(root, min_confidence="probable")
     except Exception:
         referenced = {}
-    return {"stray": stray, "isolated": isolated, "referenced": referenced}
+    executed: set = set()
+    try:
+        import runtime
+        executed = runtime.load_executed(root)
+    except Exception:
+        executed = set()  # runtime evidence is opt-in; absence never means dead
+    return {"stray": stray, "isolated": isolated, "referenced": referenced,
+            "executed": executed}
 
 
 def classify(rel: str, ev: dict) -> tuple[str, bool, str]:
     """Return (confidence, recommended, reason)."""
     _, ext = os.path.splitext(rel.lower())
     is_code = ext in repo_graph.CODE_EXTS
+    if rel in ev.get("executed", set()):
+        # Runtime evidence of execution -> strongest 'used' signal.
+        return "high", False, "executed at runtime (evidence of use) -- not recommended"
+    try:
+        import runtime
+        if runtime.is_runtime_dependent(rel):
+            return "high", False, ("runtime-dependent (command/job/listener/migration/route) "
+                                   "-- never auto-delete; absence from coverage is not death")
+    except Exception:
+        pass
     n_ref = ev.get("referenced", {}).get(rel, 0)
     if n_ref:
         # Dependency-graph evidence that the file is used -> never auto-recommend.

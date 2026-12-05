@@ -5,3 +5,4 @@ _ai_cleaner_trash/
 .ai_cleaner_verify.json
 .ai_cleaner_precommit.json
 ai_patch_report.html
+.ai_cleaner_runtime.json
