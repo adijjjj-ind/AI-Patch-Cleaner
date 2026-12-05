@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPTS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
 sys.path.insert(0, SCRIPTS)
@@ -247,6 +248,94 @@ class TestRecoveryHardening(unittest.TestCase):
             res = cleanup.rollback(tmp, session)
             self.assertEqual(res["restored"], 0)
             self.assertFalse(os.path.exists(os.path.join(tmp, "copied.txt")))
+
+    # 1: crash DURING rollback -- backup already moved to dest, status not saved.
+    def test_reconcile_handles_crash_during_rollback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = os.path.join(tmp, "debug_x.txt")
+            write(f, "payload\n")
+            sha = cleanup.sha256_file(f)
+            m = cleanup.apply(tmp, ["debug_x.txt"], force=False)
+            session = m["session_id"]
+            backup = os.path.join(tmp, m["entries"][0]["backup"].replace("/", os.sep))
+            # Simulate: rollback moved backup -> dest, then crashed before saving.
+            import shutil
+            shutil.move(backup, f)
+            fixed = cleanup.reconcile(tmp, session)
+            self.assertEqual(fixed["entries"][0]["status"], "restored")
+            self.assertTrue(os.path.exists(f))
+            self.assertEqual(cleanup.sha256_file(f), sha)
+
+    def test_reconcile_does_not_mark_restored_when_dest_differs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = os.path.join(tmp, "debug_x.txt")
+            write(f, "payload\n")
+            m = cleanup.apply(tmp, ["debug_x.txt"], force=False)
+            session = m["session_id"]
+            backup = os.path.join(tmp, m["entries"][0]["backup"].replace("/", os.sep))
+            os.remove(backup)          # backup gone
+            write(f, "different user content\n")  # dest exists but differs
+            fixed = cleanup.reconcile(tmp, session)
+            self.assertEqual(fixed["entries"][0]["status"], "moved")  # NOT restored
+
+    # 2: intermediate / backup-dir symlink rejected by _contained.
+    def test_contained_rejects_intermediate_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            real = os.path.join(tmp, "realdir")
+            os.makedirs(real)
+            write(os.path.join(real, "x.txt"))
+            link = os.path.join(tmp, "linkdir")
+            try:
+                os.symlink(real, link, target_is_directory=True)
+            except (OSError, NotImplementedError, AttributeError):
+                self.skipTest("symlinks not permitted on this platform")
+            self.assertIsNone(cleanup._contained(tmp, tmp, "linkdir/x.txt"))
+            self.assertIsNotNone(cleanup._contained(tmp, tmp, "realdir/x.txt"))
+
+    # 3: atomic-write failures leave the previous manifest valid, clean up temp.
+    def test_atomic_write_failure_on_replace_preserves_previous(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "m.json")
+            cleanup._atomic_write_json(p, {"v": 1})
+            with mock.patch.object(cleanup.os, "replace", side_effect=OSError("boom")):
+                with self.assertRaises(OSError):
+                    cleanup._atomic_write_json(p, {"v": 2})
+            with open(p, encoding="utf-8") as fp:
+                self.assertEqual(json.load(fp), {"v": 1})  # unchanged
+            self.assertEqual([f for f in os.listdir(tmp) if f.endswith(".tmp")], [])
+
+    def test_atomic_write_failure_on_serialize_preserves_previous(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "m.json")
+            cleanup._atomic_write_json(p, {"v": 1})
+            with mock.patch.object(cleanup.json, "dump", side_effect=TypeError("nope")):
+                with self.assertRaises(TypeError):
+                    cleanup._atomic_write_json(p, {"v": 2})
+            with open(p, encoding="utf-8") as fp:
+                self.assertEqual(json.load(fp), {"v": 1})
+            self.assertEqual([f for f in os.listdir(tmp) if f.endswith(".tmp")], [])
+
+    # 4: orphan recovery restores to the correct original path with matching SHA.
+    def test_orphan_recovery_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session = "20260101-000000-0rphan00"
+            fdir = os.path.join(tmp, cleanup.TRASH_DIR, session, "files", "sub")
+            os.makedirs(fdir)
+            orphan = os.path.join(fdir, "x.txt")
+            write(orphan, "orphan payload\n")
+            sha = cleanup.sha256_file(orphan)
+            man = {"schema": 1, "session_id": session, "status": "in_progress", "entries": []}
+            with open(os.path.join(tmp, cleanup.TRASH_DIR, session, "manifest.json"),
+                      "w", encoding="utf-8") as fp:
+                json.dump(man, fp)
+            fixed = cleanup.reconcile(tmp, session)
+            rec = [e for e in fixed["entries"] if e.get("note") == "recovered orphan backup"]
+            self.assertEqual(rec[0]["orig"], "sub/x.txt")
+            res = cleanup.rollback(tmp, session)
+            self.assertEqual(res["restored"], 1)
+            restored = os.path.join(tmp, "sub", "x.txt")
+            self.assertTrue(os.path.exists(restored))
+            self.assertEqual(cleanup.sha256_file(restored), sha)
 
     # Repeated rollback is idempotent (second run restores nothing new).
     def test_repeated_rollback_is_idempotent(self):

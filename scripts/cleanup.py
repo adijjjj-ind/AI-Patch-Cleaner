@@ -74,9 +74,14 @@ def _contained(root: str, base: str, rel: str) -> str | None:
         return None
     ap = os.path.abspath(os.path.join(root, rel))
     real_base = os.path.realpath(base)
-    # Reject if any existing component on the way is a symlink, or the target is.
-    if os.path.islink(ap):
-        return None
+    # Reject if ANY existing component on the way (an intermediate parent dir or
+    # the final target) is a symlink -- including a link pointing elsewhere inside
+    # the project, which a realpath-containment check alone would miss.
+    cur = os.path.abspath(root)
+    for part in parts:
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            return None
     real = os.path.realpath(ap)
     if real != real_base and not real.startswith(real_base + os.sep):
         return None
@@ -253,6 +258,20 @@ def reconcile(root: str, session: str) -> dict:
         else:
             e["status"] = "lost"
         changed = True
+    # Crash DURING rollback: backup already moved back to dest but status not yet
+    # saved. If the backup is gone and the destination exists with the recorded
+    # hash, the restore completed -> mark restored (never overwrite a differing dest).
+    for e in manifest.get("entries", []):
+        if e.get("status") != "moved":
+            continue
+        backup_abs = _contained(root, files_base, e.get("backup", ""))
+        dest_abs = _contained(root, root, e.get("orig", ""))
+        if backup_abs is None or dest_abs is None:
+            continue
+        if not os.path.exists(backup_abs) and os.path.exists(dest_abs) \
+                and sha256_file(dest_abs) == e.get("sha256"):
+            e["status"] = "restored"
+            changed = True
     tracked = {e.get("backup") for e in manifest.get("entries", [])}
     if os.path.isdir(files_base):
         for cur, _d, files in os.walk(files_base):
