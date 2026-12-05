@@ -33,6 +33,107 @@ class TestRedactionAndEscaping(unittest.TestCase):
         self.assertNotIn("SUPERSECRETTOKEN123", out)
         self.assertNotIn("<b>", out)
 
+    def test_private_key_block_redacted(self):
+        pem = ("-----BEGIN RSA PRIVATE KEY-----\n"
+               "MIIEowIBAAKCAQEA1234567890abcdef\n-----END RSA PRIVATE KEY-----")
+        out = report.safe(pem)
+        self.assertIn("[REDACTED]", out)
+        self.assertNotIn("MIIEowIBAAKCAQEA1234567890abcdef", out)
+
+    def test_quoted_value_with_spaces(self):
+        # The value is non-space after the quote; the token up to the next space
+        # must be masked and the rest of the sentence preserved.
+        out = report.safe('password="hunter2secret" and then continue')
+        self.assertIn("[REDACTED]", out)
+        self.assertNotIn("hunter2secret", out)
+        self.assertIn("continue", out)
+
+
+VALID = {
+    "schema": 1, "session_id": "abc123", "created": "2026-12-05T10:00:00",
+    "phase": "confirm", "test": "pytest -k bug",
+    "baseline": {"passed": False, "exit_code": 1},
+    "confirmed": "2026-12-05T10:05:00", "confirm_test": "pytest -k bug",
+    "confirm": {"passed": True, "exit_code": 0},
+}
+
+
+class TestVerdictIntegrity(unittest.TestCase):
+    def _v(self, **over):
+        s = dict(VALID)
+        s.update(over)
+        return report._verdict(s)[0]
+
+    def test_valid_complete_state_is_pass(self):
+        self.assertEqual(self._v(), "PASS")
+
+    def test_mismatched_confirm_command_is_invalid(self):
+        self.assertEqual(self._v(confirm_test="pytest -k other"), "INVALID")
+
+    def test_missing_session_id_is_invalid(self):
+        self.assertEqual(self._v(session_id=""), "INVALID")
+
+    def test_missing_timestamp_is_invalid(self):
+        self.assertEqual(self._v(confirmed=""), "INVALID")
+
+    def test_malformed_confirm_structure_is_invalid(self):
+        self.assertEqual(self._v(confirm={"exit_code": 0}), "INVALID")
+
+    def test_malformed_baseline_structure_is_invalid(self):
+        self.assertEqual(self._v(baseline="oops"), "INVALID")
+
+    def test_tampered_baseline_passed_true_is_fail(self):
+        # Attacker flips baseline to passed=True to fake a proven fix.
+        self.assertEqual(self._v(baseline={"passed": True, "exit_code": 0}), "FAIL")
+
+    def test_old_schema_is_invalid(self):
+        self.assertEqual(self._v(schema=None), "INVALID")
+
+    def test_invalid_timestamp_format_is_invalid(self):
+        self.assertEqual(self._v(created="05-12-2026 10:00"), "INVALID")
+        self.assertEqual(self._v(confirmed="not-a-time"), "INVALID")
+
+    def test_inconsistent_phase_is_invalid(self):
+        self.assertEqual(self._v(phase="baseline"), "INVALID")  # confirm present
+        self.assertEqual(self._v(phase="bogus"), "INVALID")
+
+    def test_wrong_result_types_are_invalid(self):
+        self.assertEqual(self._v(baseline={"passed": "no", "exit_code": 1}), "INVALID")
+        self.assertEqual(self._v(confirm={"passed": True, "exit_code": "0"}), "INVALID")
+
+    def test_missing_verification_state_is_na_not_pass(self):
+        self.assertEqual(report._verdict(None)[0], "N/A")
+
+    def test_report_never_shows_pass_for_tampered_state(self):
+        d = {"root": "/p", "verify": dict(VALID, confirm_test="DIFFERENT"),
+             "manifest": None, "scan": {"band_aid_risks": [], "patches": [],
+                                        "stray_files": [], "isolated_code_files": []}}
+        htmltext = report.build_html(d)
+        self.assertIn("INVALID", htmltext)
+        # the verdict pill must not say PASS
+        self.assertNotIn(">PASS<", htmltext)
+
+
+class TestManifestWarning(unittest.TestCase):
+    def test_corrupt_manifest_shows_warning_not_fabricated_status(self):
+        import cleanup
+        with tempfile.TemporaryDirectory() as tmp:
+            session = "20260101-000000-badc0ffe"
+            sdir = os.path.join(tmp, cleanup.TRASH_DIR, session)
+            os.makedirs(sdir)
+            with open(os.path.join(sdir, "manifest.json"), "w", encoding="utf-8") as f:
+                f.write("{ this is not valid json ]")
+            data = report.gather(tmp, session=session, want_latest=False)
+            self.assertIsNone(data["manifest"])
+            self.assertIn("corrupt", data["manifest_warning"])
+            htmltext = report.build_html(data)
+            self.assertIn("Warning", htmltext)
+
+    def test_missing_session_warns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = report.gather(tmp, session="nope-000000-00000000", want_latest=False)
+            self.assertIn("not found", data["manifest_warning"])
+
 
 class TestBuildHtml(unittest.TestCase):
     def _data(self, **over):
@@ -46,9 +147,14 @@ class TestBuildHtml(unittest.TestCase):
         return base
 
     def test_verdict_pass_when_baseline_failed_then_confirm_passed(self):
-        d = self._data(verify={"phase": "confirm",
-                               "baseline": {"passed": False, "exit_code": 1},
-                               "confirm": {"passed": True, "exit_code": 0}})
+        # Full, valid protocol state -> PASS (strict validation now requires
+        # schema/session/timestamps/matching command, not two booleans alone).
+        d = self._data(verify={
+            "schema": 1, "session_id": "s1", "created": "2026-12-05T10:00:00",
+            "phase": "confirm", "test": "pytest -k bug",
+            "baseline": {"passed": False, "exit_code": 1},
+            "confirmed": "2026-12-05T10:05:00", "confirm_test": "pytest -k bug",
+            "confirm": {"passed": True, "exit_code": 0}})
         self.assertIn("PASS", report.build_html(d))
 
     def test_verdict_na_without_verify(self):

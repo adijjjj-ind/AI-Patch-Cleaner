@@ -43,6 +43,64 @@ def _save(state: dict) -> None:
         json.dump(state, fp, indent=2)
 
 
+def _valid_result(r: object) -> bool:
+    return (isinstance(r, dict) and isinstance(r.get("passed"), bool)
+            and isinstance(r.get("exit_code"), int))
+
+
+def _valid_ts(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        time.strptime(value, "%Y-%m-%dT%H:%M:%S")
+        return True
+    except ValueError:
+        return False
+
+
+def classify_state(state: object) -> tuple[str, str]:
+    """Strict, single source of truth for a verification verdict.
+
+    Returns one of PASS / FAIL / PENDING / INVALID with a reason. PASS is only
+    returned when the whole protocol is intact: valid schema/session/timestamps,
+    well-formed baseline AND confirm results, the confirm command equal to the
+    baseline command, the baseline FAILED and the confirm PASSED. A verdict is
+    never inferred from two boolean fields alone.
+    """
+    if not isinstance(state, dict):
+        return "INVALID", "verification state is not an object"
+    if (state.get("schema") != 1 or not state.get("session_id")
+            or not state.get("test")):
+        return "INVALID", "missing/old schema, session id or test"
+    if not _valid_ts(state.get("created")):
+        return "INVALID", "missing or badly formatted created timestamp"
+    base = state.get("baseline")
+    if not _valid_result(base):
+        return "INVALID", "malformed or missing baseline result"
+    phase = state.get("phase")
+    if phase not in ("baseline", "confirm"):
+        return "INVALID", "missing or invalid phase"
+    has_confirm = "confirm" in state
+    if phase == "baseline":
+        if has_confirm:
+            return "INVALID", "inconsistent state: phase is baseline but confirm is present"
+        if base.get("passed"):
+            return "FAIL", "baseline passed; no bug was reproduced"
+        return "PENDING", "baseline captured; fix not yet confirmed"
+    # phase == "confirm"
+    if not _valid_result(state.get("confirm")):
+        return "INVALID", "malformed or missing confirm result"
+    if not _valid_ts(state.get("confirmed")):
+        return "INVALID", "missing or badly formatted confirm timestamp"
+    if state.get("confirm_test") != state.get("test"):
+        return "INVALID", "confirm command does not match the baseline command"
+    if base.get("passed"):
+        return "FAIL", "baseline never failed; cannot prove a regression fix"
+    if state["confirm"].get("passed"):
+        return "PASS", "repro test failed at baseline and passes after the fix"
+    return "FAIL", "test still failing after the fix"
+
+
 def cmd_baseline(args) -> int:
     r = run_test(args.test)
     _save({
@@ -95,6 +153,7 @@ def cmd_confirm(args) -> int:
     r = run_test(args.test)
     state["phase"] = "confirm"
     state["confirmed"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    state["confirm_test"] = args.test
     state["confirm"] = r
     _save(state)
     if r["passed"]:

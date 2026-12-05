@@ -27,6 +27,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import repo_graph  # noqa: E402
+import verify  # noqa: E402
 
 try:
     import cleanup  # noqa: E402
@@ -41,7 +42,7 @@ _ASSIGN_RE = re.compile(
 _WHOLE_PATTERNS = [
     re.compile(r"AKIA[0-9A-Z]{16}"),                       # AWS access key id
     re.compile(r"(?i)bearer\s+[A-Za-z0-9._\-]{8,}"),       # bearer token
-    re.compile(r"-----BEGIN[^-]+PRIVATE KEY-----"),        # private key header
+    re.compile(r"-----BEGIN[^-]+PRIVATE KEY-----[\s\S]*?-----END[^-]+PRIVATE KEY-----"),  # key block
     re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"),  # email
     re.compile(r"(?i)\bgh[pousr]_[A-Za-z0-9]{20,}\b"),     # GitHub token
 ]
@@ -73,24 +74,28 @@ def gather(root: str, session: str | None, want_latest: bool) -> dict:
     scan = repo_graph.scan_repo(root, diff_only=False)
     verify = _load_json(os.path.join(root, ".ai_cleaner_verify.json"))
     manifest = None
+    warning = None
     if cleanup is not None:
         sessions = cleanup.list_sessions(root)
         chosen = (sessions[-1] if want_latest and sessions else session)
-        if chosen and chosen in sessions:
-            manifest = cleanup._load_manifest(root, chosen)
-    return {"root": root, "scan": scan, "verify": verify, "manifest": manifest}
+        if chosen and chosen not in sessions:
+            warning = f"requested cleanup session '{chosen}' was not found"
+        elif chosen:
+            mpath = os.path.join(root, cleanup.TRASH_DIR, chosen, "manifest.json")
+            manifest = _load_json(mpath)
+            if manifest is None:
+                warning = f"manifest for session '{chosen}' is missing or corrupt"
+    return {"root": root, "scan": scan, "verify": verify,
+            "manifest": manifest, "manifest_warning": warning}
 
 
-def _verdict(verify: dict | None) -> tuple[str, str]:
-    if not verify:
+def _verdict(verify_state: dict | None) -> tuple[str, str]:
+    # Single source of truth: the same strict validator verify.py uses. The
+    # report can therefore never show PASS for malformed/tampered/inconsistent
+    # state or a mismatched confirm command.
+    if verify_state is None:
         return "N/A", "no verification run recorded"
-    base = verify.get("baseline", {})
-    conf = verify.get("confirm")
-    if conf and not base.get("passed", True) and conf.get("passed"):
-        return "PASS", "repro test failed at baseline and passes after the fix"
-    if verify.get("phase") == "baseline":
-        return "PENDING", "baseline captured; fix not yet confirmed"
-    return "FAIL", "not proven: see verification state"
+    return verify.classify_state(verify_state)
 
 
 def _rows(items: list[dict], cols: list[tuple[str, str]]) -> str:
@@ -106,7 +111,8 @@ def build_html(data: dict) -> str:
     verify = data["verify"]
     manifest = data["manifest"]
     verdict, why = _verdict(verify)
-    vclass = {"PASS": "ok", "FAIL": "bad", "PENDING": "warn", "N/A": "muted"}[verdict]
+    vclass = {"PASS": "ok", "FAIL": "bad", "INVALID": "bad",
+              "PENDING": "warn", "N/A": "muted"}.get(verdict, "bad")
 
     risks = scan.get("band_aid_risks", [])
     patches = scan.get("patches", [])
@@ -120,7 +126,10 @@ def build_html(data: dict) -> str:
     stray_rows = "\n".join(f"<li>{safe(s)}</li>" for s in stray)
     iso_rows = "\n".join(f"<li>{safe(s)}</li>" for s in isolated)
 
+    warning = data.get("manifest_warning")
     cleanup_html = "<p class='muted'>No cleanup session selected.</p>"
+    if warning:
+        cleanup_html = f"<p class='verdict warn'>Warning: {safe(warning)}</p>"
     if manifest:
         c_rows = _rows(manifest.get("entries", []),
                        [("Original", "orig"), ("Backup", "backup"),
