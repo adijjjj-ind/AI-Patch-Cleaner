@@ -8,6 +8,7 @@ description: >
 license: Apache-2.0
 metadata:
   author: Aditya
+  version: 1.0.0-rc1
 ---
 
 # AI Patch Cleaner (`ai-patch-cleaner`)
