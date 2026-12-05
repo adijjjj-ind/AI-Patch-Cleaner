@@ -45,9 +45,18 @@ except Exception:  # pragma: no cover - cleanup is optional for reporting
     cleanup = None
 
 # Secret redaction, applied BEFORE escaping. Keep the key, mask the value.
-_ASSIGN_RE = re.compile(
-    r"(?i)\b(api[_-]?key|secret(?:[_-]?key)?|token|password|passwd|pwd|access[_-]?key|"
-    r"client[_-]?secret|auth)\b(\s*[:=]\s*)(['\"]?)[^'\"\s]{6,}\3"
+_SECRET_KEY = (r"api[_-]?key|secret(?:[_-]?key)?|token|password|passwd|pwd|"
+               r"access[_-]?key|client[_-]?secret|credential|auth")
+# Quoted value: the whole string literal, including spaces and escaped quotes,
+# across lines for backticks. The closing quote bounds it, so a following
+# assignment is never consumed. (g1=key+sep, g2=quote, g3=value)
+_ASSIGN_QUOTED_RE = re.compile(
+    rf"(?i)(\b(?:{_SECRET_KEY})\b\s*[:=]>?\s*)(['\"`])((?:\\.|(?!\2).)*)\2",
+    re.DOTALL,
+)
+# Unquoted value: a bare token of 6+ non-space chars after the key.
+_ASSIGN_UNQUOTED_RE = re.compile(
+    rf"(?i)(\b(?:{_SECRET_KEY})\b\s*[:=]>?\s*)([^\s'\"`][^\s]{{5,}})"
 )
 _WHOLE_PATTERNS = [
     re.compile(r"AKIA[0-9A-Z]{16}"),                       # AWS access key id
@@ -60,7 +69,8 @@ _REDACTED = "[REDACTED]"
 
 
 def redact(text: str) -> str:
-    text = _ASSIGN_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{_REDACTED}", text)
+    text = _ASSIGN_QUOTED_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{_REDACTED}{m.group(2)}", text)
+    text = _ASSIGN_UNQUOTED_RE.sub(lambda m: f"{m.group(1)}{_REDACTED}", text)
     for pat in _WHOLE_PATTERNS:
         text = pat.sub(_REDACTED, text)
     return text
@@ -105,8 +115,17 @@ def gather(root: str, session: str | None, want_latest: bool) -> dict:
     if runtime is not None:
         try:
             executed = runtime.load_executed(root)
+            # Reuse the scan and dependency graph already computed above instead of
+            # re-running them inside classify() (identical, deterministic results).
+            confirmed = probable = None
+            if dep is not None:
+                confirmed = {e["to"] for e in dep["edges"]
+                             if e["to"] and e["confidence"] == "confirmed"}
+                probable = {e["to"] for e in dep["edges"]
+                            if e["to"] and e["confidence"] in ("confirmed", "probable")}
             counts: dict[str, int] = {}
-            for info in runtime.classify(root).values():
+            for info in runtime.classify(root, scan=scan, confirmed=confirmed,
+                                         probable=probable, executed=executed).values():
                 c = info["classification"]
                 counts[c] = counts.get(c, 0) + 1
             rt = {"executed": sorted(executed), "counts": counts}

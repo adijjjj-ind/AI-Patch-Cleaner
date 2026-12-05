@@ -242,6 +242,7 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
     inbound = defaultdict(int)
     outbound = defaultdict(list)
     stem_to_files = defaultdict(list)
+    cli_entry_files: set[str] = set()
     for rel in code_files:
         stem = os.path.splitext(os.path.basename(rel))[0].lower()
         stem_to_files[stem].append(rel)
@@ -262,6 +263,10 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
         # Dependency edges
         is_py = rel.endswith(".py")
         is_php = rel.endswith(".php")
+        # Main-entry detection reuses the content already read (single read per
+        # file). Both single- and double-quoted guards are checked on one string.
+        if is_py and ('__name__ == "__main__"' in content or "__name__ == '__main__'" in content):
+            cli_entry_files.add(rel)
         refs: list[str] = []
         if is_py:
             refs = extract_python_imports(content)
@@ -281,16 +286,7 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
                     inbound[target] += 1
 
     isolated = []
-    cli_entry_files: set[str] = set()
     if not diff_only:
-        for rel in code_files:
-            full = os.path.join(root_dir, rel)
-            try:
-                with open(full, "r", encoding="utf-8", errors="ignore") as fp:
-                    if '__name__ == "__main__"' in fp.read() or "__name__ == '__main__'" in fp.read():
-                        cli_entry_files.add(rel)
-            except OSError:
-                pass
         for rel in code_files:
             stem = os.path.splitext(os.path.basename(rel))[0].lower()
             if inbound[rel] == 0 and rel not in cli_entry_files and stem not in PROTECTED_NAMES and not stem.endswith(".config"):

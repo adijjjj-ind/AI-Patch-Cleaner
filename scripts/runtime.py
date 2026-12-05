@@ -189,15 +189,27 @@ def load_executed(root: str) -> set[str]:
     return set(data.get("executed", []))
 
 
-def classify(root: str) -> dict:
+def classify(root: str, scan: dict | None = None, confirmed: set | None = None,
+             probable: set | None = None, executed: set | None = None) -> dict:
     """Combine static graph + runtime evidence into per-file classification for
-    cleanup-relevant files. Never returns a 'dead' verdict."""
-    import depgraph
+    cleanup-relevant files. Never returns a 'dead' verdict.
+
+    Callers that already have a scan / dependency graph (e.g. the report) may pass
+    them in to avoid recomputing -- results are identical, just not re-scanned."""
     root = os.path.abspath(root)
-    scan = repo_graph.scan_repo(root, diff_only=False)
-    confirmed = depgraph.referenced_rels(root, "confirmed")
-    probable = depgraph.referenced_rels(root, "probable")
-    executed = load_executed(root)
+    if scan is None:
+        scan = repo_graph.scan_repo(root, diff_only=False)
+    if confirmed is None or probable is None:
+        import depgraph
+        g = depgraph.analyze(root)
+        if confirmed is None:
+            confirmed = {e["to"] for e in g["edges"]
+                         if e["to"] and e["confidence"] == "confirmed"}
+        if probable is None:
+            probable = {e["to"] for e in g["edges"]
+                        if e["to"] and e["confidence"] in ("confirmed", "probable")}
+    if executed is None:
+        executed = load_executed(root)
     candidates = set(scan.get("isolated_code_files", [])) | set(scan.get("stray_files", [])) \
         | executed
     out: dict[str, dict] = {}

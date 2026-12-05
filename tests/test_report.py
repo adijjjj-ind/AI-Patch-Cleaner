@@ -40,6 +40,43 @@ class TestRedactionAndEscaping(unittest.TestCase):
         self.assertIn("[REDACTED]", out)
         self.assertNotIn("MIIEowIBAAKCAQEA1234567890abcdef", out)
 
+    def test_multiword_quoted_values_fully_redacted(self):
+        for raw, body in [
+            ('password = "alpha bravo charlie"', "alpha bravo charlie"),
+            ("api_key: 'delta echo foxtrot'", "delta echo foxtrot"),
+            ('token = `golf\nhotel\nindia`', "golf hotel india"),  # backtick, multiline
+        ]:
+            out = report.safe(raw)
+            self.assertIn("[REDACTED]", out)
+            for frag in body.split():
+                self.assertNotIn(frag, out)  # no body fragment survives
+
+    def test_escaped_quote_inside_value(self):
+        out = report.safe(r'password = "a\"b secret"')
+        self.assertIn("[REDACTED]", out)
+        self.assertNotIn("secret", out)
+
+    def test_unquoted_secret_redacted(self):
+        out = report.safe("export API_KEY=abcdef123456")
+        self.assertIn("[REDACTED]", out)
+        self.assertNotIn("abcdef123456", out)
+
+    def test_next_assignment_not_consumed(self):
+        out = report.safe('token="ABCDEF"; name="keepme"')
+        self.assertIn("[REDACTED]", out)
+        self.assertNotIn("ABCDEF", out)
+        self.assertIn("keepme", out)   # unrelated assignment preserved
+
+    def test_generated_html_contains_no_secret(self):
+        d = {"root": "/p", "verify": None, "manifest": None,
+             "scan": {"band_aid_risks": [{"file": "c.js", "line": 1, "kind": "x",
+                                          "risk": "high", "why": "w",
+                                          "snippet": 'password = "SUPER SECRET VALUE"; token="hunter2"'}],
+                      "patches": [], "stray_files": [], "isolated_code_files": []}}
+        htmltext = report.build_html(d)
+        self.assertNotIn("SUPER SECRET VALUE", htmltext)
+        self.assertNotIn("hunter2", htmltext)
+
     def test_quoted_value_with_spaces(self):
         # The value is non-space after the quote; the token up to the next space
         # must be masked and the rest of the sentence preserved.
