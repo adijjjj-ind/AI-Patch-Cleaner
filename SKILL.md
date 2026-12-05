@@ -56,6 +56,13 @@ First check **why** and **in what condition** the user invoked `/ai-patch-cleane
 
 ---
 
+## 2a. Evidence-Based Verification (Proof, Not Claims)
+
+- **Regression-Proof a Fix:** Never call a bug fixed on assertion alone. Use the built-in runner so a test reproduces the bug by FAILING first, then PASSES after the root-cause fix:
+  - `python "<skill_dir>/scripts/verify.py" baseline --test "<repro cmd>"` — must fail (exit != 0), else no bug was reproduced.
+  - Apply the fix, then `python "<skill_dir>/scripts/verify.py" confirm --test "<same cmd>"` — emits `VERDICT: PASS` only when the once-failing test now passes.
+- **Pre-Commit Guard (Real Enforcement):** `python "<skill_dir>/scripts/install_hook.py"` installs a non-destructive `.git/hooks/pre-commit` that blocks commits introducing new band-aid risks. Set `APC_WARN=1` to warn instead of block. An existing hook is backed up to `pre-commit.apc-bak`.
+
 ## 3. Token & Reading Policy (Accuracy First)
 
 - **Narrow First:** Run zero-read triage (`graphify`, `npx knip`, `vulture`, or built-in scanner) to skip unrelated files. See [references/token-budget.md](references/token-budget.md).

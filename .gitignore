@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 .pytest_cache/
 _ai_cleaner_trash/
+.ai_cleaner_verify.json
+.ai_cleaner_precommit.json
