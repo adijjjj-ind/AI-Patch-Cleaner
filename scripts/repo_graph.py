@@ -306,6 +306,45 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
     }
 
 
+def _load_alias_map() -> dict:
+    """Import aliases such as {"@/": "src/"} from env AI_PATCH_ALIAS_MAP (JSON). Bad JSON -> {}."""
+    raw = os.getenv("AI_PATCH_ALIAS_MAP", "").strip()
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): str(v) for k, v in data.items()}
+
+
+def _detect_monorepo(root_dir: str) -> bool:
+    """True when the root holds a workspace marker: nx.json, turbo.json, workspace.json,
+    pnpm-workspace.yaml, lerna.json, or a package.json with "workspaces"."""
+    for name in ("nx.json", "turbo.json", "workspace.json", "pnpm-workspace.yaml", "lerna.json"):
+        if os.path.isfile(os.path.join(root_dir, name)):
+            return True
+    pkg = os.path.join(root_dir, "package.json")
+    if os.path.isfile(pkg):
+        try:
+            with open(pkg, encoding="utf-8") as fh:
+                return "workspaces" in json.load(fh)
+        except (OSError, ValueError):
+            return False
+    return False
+
+
+DYNAMIC_IMPORT_RE = re.compile(r"""\bimport\s*\(\s*(['"`])([^'"`$\n]+)\1\s*\)""")
+
+
+def _track_dynamic_imports(source: str) -> dict:
+    """Find literal import('path') calls. Template strings with ${} and variables are not literal."""
+    found = [m.group(2) for m in DYNAMIC_IMPORT_RE.finditer(source)]
+    return {"dynamic_imports": found, "count": len(found)}
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     diff_only = "--diff" in args
