@@ -260,19 +260,27 @@ def build_html(data: dict) -> str:
  <div class="tile"><b>{len(isolated)}</b>isolated files</div>
 </div>
 
-<h2>Band-aid risks (patches that may hide a bug)</h2>
+  <details class="risk-table">
+    <summary class="risk-toggle">Band-aid risks</summary>
+  <table><thead><tr><th>File</th><th>Line</th><th>Kind</th><th>Risk</th><th>Why (evidence)</th><th>Snippet</th></tr></thead><tbody><h2>Band-aid risks (patches that may hide a bug)</h2>
 <table><thead><tr><th>File</th><th>Line</th><th>Kind</th><th>Risk</th>
 <th>Why (evidence)</th><th>Snippet</th></tr></thead>
 <tbody>{risk_rows or '<tr><td colspan="6" class="muted">None found.</td></tr>'}</tbody></table>
 
-<h2>Generic patches &amp; slop</h2>
+  <details class="patches-table">
+    <summary class="patches-toggle">Generic patches</summary>
+  <table><thead><tr><th>File</th><th>Line</th><th>Kind</th><th>Snippet</th></tr></thead><tbody><h2>Generic patches &amp; slop</h2>
 <table><thead><tr><th>File</th><th>Line</th><th>Kind</th><th>Snippet</th></tr></thead>
 <tbody>{patch_rows or '<tr><td colspan="4" class="muted">None found.</td></tr>'}</tbody></table>
 
 <h2>Stray / temp files</h2>
+<details class="stray-files">
+  <summary class="stray-toggle">Stray / temp files</summary>
 <ul>{stray_rows or '<li class="muted">None.</li>'}</ul>
 
-<h2>Isolated files <span class="muted">(low confidence — stem-match heuristic, NOT proven dead)</span></h2>
+  <details class="isolated-files">
+    <summary class="isolated-toggle">Isolated files</summary>
+<ul><h2>Isolated files <span class="muted">(low confidence — stem-match heuristic, NOT proven dead)</span></h2>
 <ul>{iso_rows or '<li class="muted">None.</li>'}</ul>
 
 <h2>Dependency graph <span class="muted">(confidence: confirmed / probable / uncertain)</span></h2>

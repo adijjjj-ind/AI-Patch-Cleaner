@@ -313,3 +313,94 @@ if __name__ == "__main__":
     target = paths[0] if paths else "."
     report = scan_repo(target, diff_only=diff_only)
     print(json.dumps(report, indent=2))
+
+
+
+def _detect_ci_env() -> dict:
+    """Detect the CI environment and return relevant environment variables.
+
+    Returns dict with keys:
+    - ci_name: name of CI system (github_actions, gitlab_ci, etc.) or None
+    - ci_run_id: CI run identifier
+    - ci_branch: current branch
+    - ci_event_type: push, pull_request, etc.
+    """
+    ci_info = {
+        "ci_name": None,
+        "ci_run_id": None,
+        "ci_branch": None,
+        "ci_event_type": None,
+    }
+
+    # GitHub Actions
+    if os.getenv("GITHUB_ACTIONS"):
+        ci_info["ci_name"] = "github_actions"
+        ci_info["ci_run_id"] = os.getenv("GITHUB_RUN_ID", "")
+        ci_info["ci_branch"] = os.getenv("GITHUB_REF", "").replace("refs/heads/", "")
+        ci_info["ci_event_type"] = os.getenv("GITHUB_EVENT_NAME", "push")
+        if os.getenv("GITHUB_EVENT_NAME") == "pull_request":
+            ci_info["ci_event_type"] = "pull_request"
+
+    # GitLab CI
+    if os.getenv("CI") and os.getenv("GITLAB_CI"):
+        ci_info["ci_name"] = "gitlab_ci"
+        ci_info["ci_run_id"] = os.getenv("CI_JOB_ID", "")
+        ci_info["ci_branch"] = os.getenv("CI_COMMIT_REF_NAME", "")
+        ci_info["ci_event_type"] = "push"
+
+    # Azure Pipelines
+    if os.getenv("BUILD_SOURCE"):
+        ci_info["ci_name"] = "azure_pipelines"
+        ci_info["ci_run_id"] = os.getenv("BUILD_BUILD_ID", "")
+        ci_info["ci_branch"] = os.getenv("BUILD_SOURCEBRANCHNAME", "")
+
+    # CircleCI
+    if os.getenv("CIRCLECI"):
+        ci_info["ci_name"] = "circleci"
+        ci_info["ci_run_id"] = os.getenv("CIRCLE_BUILD_NUM", "")
+        ci_info["ci_branch"] = os.getenv("CIRCLE_BRANCH", "")
+
+    # Bitrise
+    if os.getenv("BITRISE_IO"):
+        ci_info["ci_name"] = "bitrise"
+        ci_info["ci_run_id"] = os.getenv("BITRISE_BUILD_ID", "")
+        ci_info["ci_branch"] = os.getenv("BITRISE_GIT_BRANCH", "")
+
+    return ci_info
+
+
+def _get_ci_env_var(var_name: str, default: str = "") -> str:
+    """Get CI environment variable with fallback.
+
+    Checks multiple CI systems for the same variable.
+    """
+    # GitHub Actions variables
+    gh_vars = {
+        "CI": os.getenv("GITHUB_ACTIONS"),
+        "CI_RUN_ID": os.getenv("GITHUB_RUN_ID"),
+        "CI_BRANCH": os.getenv("GITHUB_REF", "").replace("refs/heads/", ""),
+    }
+
+    # GitLab CI variables
+    gl_vars = {
+        "CI": os.getenv("CI"),
+        "CI_RUN_ID": os.getenv("CI_JOB_ID"),
+        "CI_BRANCH": os.getenv("CI_COMMIT_REF_NAME"),
+    }
+
+    # Azure Pipelines variables
+    az_vars = {
+        "CI": True,
+        "CI_RUN_ID": os.getenv("BUILD_BUILD_ID"),
+        "CI_BRANCH": os.getenv("BUILD_SOURCEBRANCHNAME"),
+    }
+
+    # Check in order: GitHub Actions, GitLab CI, Azure Pipelines
+    if var_name in gh_vars and gh_vars[var_name] is not None:
+        return gh_vars[var_name]
+    if var_name in gl_vars and gl_vars[var_name] is not None:
+        return gl_vars[var_name]
+    if var_name in az_vars:
+        return az_vars[var_name]
+
+    return default

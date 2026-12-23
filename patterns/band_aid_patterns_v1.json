@@ -1,0 +1,114 @@
+{
+  "version": "1.0",
+  "schema_version": "1.0",
+  "last_updated": "2025-06-15",
+  "source": "ai-patch-cleaner model-agnostic update",
+  "description": "Version 1.0 of band-aid patterns for AI-Patch-Cleaner. Covers common AI-generated code anti-patterns. Extensible - new patterns can be added in subsequent versions.",
+  "patterns": [
+    {
+      "id": "silent_fallback",
+      "priority": "high",
+      "regex": "(\\|\\||\\?\\?)\\s*(\\[\\s*\\]|\\{\\s*\\}|\\x27\\x27|\\x22\\x22|\\x60\\x60)",
+      "evidence_rationale": "fallback can turn missing/invalid upstream data into fake-valid data; trace the producer",
+      "applicable_models": "all"
+    },
+    {
+      "id": "numeric_zero_fallback",
+      "priority": "medium",
+      "regex": "\\|\\|\\s*0\\b",
+      "evidence_rationale": "`|| 0` masks null/undefined/NaN; a real value of 0 is also swallowed",
+      "applicable_models": "all"
+    },
+    {
+      "id": "catch_returns_default",
+      "priority": "high",
+      "regex": "catch\\s*\\([^)]*\\)\\s*\\{\\s*return\\b|except(?:\\s+[^:]+)?:\\s*return\\b",
+      "evidence_rationale": "catch/except returns a default, hiding the error instead of fixing its cause",
+      "applicable_models": "all"
+    },
+    {
+      "id": "parse_swallow",
+      "priority": "medium",
+      "regex": "JSON\\.parse\\b.*\\bcatch\\b|try\\s*:\\s*.*json\\.loads\\b",
+      "evidence_rationale": "parse wrapped in swallow can feed malformed input downstream as if valid",
+      "applicable_models": "all"
+    },
+    {
+      "id": "laravel_rescue_swallow",
+      "priority": "high",
+      "regex": "\\brescue\\s*\\(",
+      "evidence_rationale": "Laravel rescue() swallows the exception and returns a default; the real failure is hidden",
+      "applicable_models": "all"
+    },
+    {
+      "id": "laravel_report_continue",
+      "priority": "medium",
+      "regex": "\\breport\\s*\\(\\s*$w+\\s*\\)\\s*;",
+      "evidence_rationale": "report() logs the error then lets execution continue as if nothing failed",
+      "applicable_models": "all"
+    },
+    {
+      "id": "silent_or_fallback",
+      "priority": "high",
+      "regex": "(\\|\\|)\\s*(\\[\\]|\\{\\}|\\+\\+|\\+\\+)",
+      "evidence_rationale": "fallback can turn missing/invalid upstream data into fake-valid data; trace the producer",
+      "applicable_models": "all"
+    },
+    {
+      "id": "empty_catch_block",
+      "priority": "high",
+      "regex": "catch\\s*\\([^)]*\\)\\s*\\{\\}",
+      "evidence_rationale": "Empty catch block hides all errors, never fixes root cause",
+      "applicable_models": "all"
+    },
+    {
+      "id": "default_return_in_catch",
+      "priority": "high",
+      "regex": "except\\s*:\\s*return\\b|except\\s+[Exception]?:\\s*return\\b",
+      "evidence_rationale": "catch/except returns a default, hiding the error instead of fixing its cause",
+      "applicable_models": "all"
+    },
+    {
+      "id": "timing_hack_settimeout",
+      "priority": "medium",
+      "regex": "setTimeout\\(.*\\+\\d{2}000\\)|time\\.sleep\\(.*3\\)",
+      "evidence_rationale": "Artificial delays masking race conditions",
+      "applicable_models": "all"
+    },
+    {
+      "id": "hardcoded_secrets",
+      "priority": "critical",
+      "regex": "api[_-]?key\\s*=\\s*[\\x27\\x60].*[\\x27\\x60]",
+      "evidence_rationale": "Hardcoded API keys or secrets - security risk, often left by AI generation",
+      "applicable_models": "all"
+    },
+    {
+      "id": "type_ignore_abuse",
+      "priority": "medium",
+      "regex": "@ts-ignore\\s*\\n.*\\n@ts-nocheck|#\\s*type:\\s*ignore.*\\n3",
+      "evidence_rationale": "Disables type checking to hide errors rather than fixing them",
+      "applicable_models": "all"
+    },
+    {
+      "id": "dynamic_import_duck",
+      "priority": "low",
+      "regex": "import[\"\\'].*[\"\\']",
+      "evidence_rationale": "Dynamic imports without error handling or fallbacks",
+      "applicable_models": "all"
+    },
+    {
+      "id": "ai_comment_marking",
+      "priority": "info",
+      "regex": "\\bAI-generated\\b|\\bproduced by GPT\\b",
+      "evidence_rationale": "Marker comments AI may leave in generated code",
+      "applicable_models": "all"
+    },
+    {
+      "id": "placeholder_not_replaced",
+      "priority": "medium",
+      "regex": "TODO.*fix|FIXME.*later|HACK.*quick",
+      "evidence_rationale": "Common AI generation leftovers that need proper resolution",
+      "applicable_models": "all"
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>AI-Patch-Cleaner Evidence Report</title>
+<style>
+ body{font:14px/1.5 system-ui,Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b;background:#fafafa}
+ h1{font-size:1.5rem} h2{font-size:1.1rem;margin-top:2rem;border-bottom:1px solid #ddd;padding-bottom:.3rem}
+ table{border-collapse:collapse;width:100%;margin:.5rem 0;background:#fff}
+ th,td{border:1px solid #e0e0e0;padding:.4rem .6rem;text-align:left;vertical-align:top}
+ th{background:#f0f0f0} code{background:#f0f0f0;padding:.1rem .3rem;border-radius:3px}
+ .verdict{display:inline-block;padding:.3rem .8rem;border-radius:4px;font-weight:700}
+ .ok{background:#1f7a1f;color:#fff} .bad{background:#b00020;color:#fff}
+ .warn{background:#b8860b;color:#fff} .muted{color:#777}
+ .tiles{display:flex;gap:1rem;flex-wrap:wrap;margin:1rem 0}
+ .tile{background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:.8rem 1.2rem;min-width:7rem}
+ .tile b{display:block;font-size:1.6rem}
+</style></head><body>
+<h1>AI-Patch-Cleaner — Evidence Report</h1>
+<p class="muted">Repository: <code>C:\Users\Aditya\.deepai-code\worktrees\AI-Patch-Cleaner\t3-9b56bebe</code> · generated 2026-12-23T23:51:56</p>
+
+<h2>Verification</h2>
+<p>Regression-proof verdict: <span class="verdict muted">N/A</span>
+ &nbsp;<span class="muted">no verification run recorded</span></p>
+
+<div class="tiles">
+ <div class="tile"><b>0</b>band-aid risks</div>
+ <div class="tile"><b>2</b>generic patches</div>
+ <div class="tile"><b>0</b>stray files</div>
+ <div class="tile"><b>0</b>isolated files</div>
+</div>
+
+<h2>Band-aid risks (patches that may hide a bug)</h2>
+<table><thead><tr><th>File</th><th>Line</th><th>Kind</th><th>Risk</th>
+<th>Why (evidence)</th><th>Snippet</th></tr></thead>
+<tbody><tr><td colspan="6" class="muted">None found.</td></tr></tbody></table>
+
+<h2>Generic patches &amp; slop</h2>
+<table><thead><tr><th>File</th><th>Line</th><th>Kind</th><th>Snippet</th></tr></thead>
+<tbody><tr><td>scripts/report.py</td><td>257</td><td>hack_comment</td><td>&lt;div class=&quot;tile&quot;&gt;&lt;b&gt;{len(risks)}&lt;/b&gt;band-aid risks&lt;/div&gt;</td></tr>
+<tr><td>scripts/report.py</td><td>263</td><td>hack_comment</td><td>&lt;h2&gt;Band-aid risks (patches that may hide a bug)&lt;/h2&gt;</td></tr></tbody></table>
+
+<h2>Stray / temp files</h2>
+<ul><li class="muted">None.</li></ul>
+
+<h2>Isolated files <span class="muted">(low confidence — stem-match heuristic, NOT proven dead)</span></h2>
+<ul><li class="muted">None.</li></ul>
+
+<h2>Dependency graph <span class="muted">(confidence: confirmed / probable / uncertain)</span></h2>
+<p>0 resolved edges, 0 unresolved references. Declared npm deps never imported: none.</p><table><thead><tr><th>From</th><th>Line</th><th>To</th><th>Ref</th><th>Kind</th><th>Confidence</th></tr></thead><tbody><tr><td colspan=6 class=muted>No edges.</td></tr></tbody></table>
+
+<h2>Runtime evidence <span class="muted">(opt-in coverage; absence is NOT proof of death)</span></h2>
+<p>0 executed file(s). Classification: none.</p><ul><li class=muted>None executed.</li></ul>
+
+<h2>Cleanup &amp; rollback</h2>
+<p class='muted'>No cleanup session selected.</p>
+
+<p class="muted">Findings are investigation triggers, not automatic bug verdicts.
+Repository content is secret-redacted and HTML-escaped.
+&gt; Audited with AI-Patch-Cleaner by Aditya</p>
+</body></html>
