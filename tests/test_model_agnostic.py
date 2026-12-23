@@ -43,6 +43,16 @@ class TestModelAgnostic(unittest.TestCase):
         p = os.path.join(os.path.dirname(__file__), "..", "patterns", "band_aid_patterns_v1.json")
         self.assertEqual(len(json.load(open(p, encoding="utf-8"))["patterns"]), 15)
 
+    def test_json_patterns_drive_scanner(self):
+        self.assertEqual(len(repo_graph._loaded_band_aid_patterns), 15)
+        self.assertIs(repo_graph.BAND_AID_PATTERNS, repo_graph._loaded_band_aid_patterns)
+        _, risks = repo_graph.scan_file_text("a.js", "const x = data || [];\n")
+        self.assertIn("silent_fallback", [r["kind"] for r in risks])
+
+    def test_scan_repo_reports_ci(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("ci", repo_graph.scan_repo(d))
+
 
 if __name__ == "__main__":
     unittest.main()

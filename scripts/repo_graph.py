@@ -162,6 +162,26 @@ def extract_php_imports(source: str) -> list[str]:
     return refs
 
 
+def _load_band_aid_patterns() -> list:
+    """Versioned patterns from patterns/band_aid_patterns_v1.json as (id, regex, priority, why).
+    Missing or invalid file -> [] so the built-in list above stays in force."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "patterns", "band_aid_patterns_v1.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            items = json.load(fh)["patterns"]
+        return [
+            (i["id"], re.compile(i["regex"]), i["priority"], i["evidence_rationale"])
+            for i in items
+        ]
+    except (OSError, ValueError, KeyError, TypeError, re.error):
+        return []
+
+
+_loaded_band_aid_patterns = _load_band_aid_patterns()
+if _loaded_band_aid_patterns:
+    BAND_AID_PATTERNS = _loaded_band_aid_patterns
+
+
 def scan_file_text(rel: str, content: str) -> tuple[list[dict], list[dict]]:
     """Scan one file's source text. Returns (patches, band_aid_risks).
 
@@ -294,6 +314,7 @@ def scan_repo(root_dir: str, diff_only: bool = False) -> dict:
 
     return {
         "root": root_dir,
+        "ci": _detect_ci_env(),
         "total_files": len(all_files),
         "code_files": len(code_files),
         "stray_files": stray_files,
